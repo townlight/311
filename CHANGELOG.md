@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. This file is ad
 
 ## Unreleased — 0.2.0 source work (integration candidate)
 
+License note: versions already released keep the license they shipped with (AGPL-3.0-only); new versions are Apache-2.0 for code and CC BY 4.0 for documents.
+
 **Not released. Not tested as an installed Windows build.** This is an integration candidate only; it is not a release and makes no acceptance claim.
 
 ### Added
