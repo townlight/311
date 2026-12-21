@@ -13,16 +13,15 @@
 <header>
   <p class="eyebrow">Townlight / Townlight 311</p>
   <h1>Resident requests routed without black-box dispatch.</h1>
-  <p class="lede">Townlight 311 is the Townlight module for resident service-request intake, privacy-aware tracking, staff workflow, records, notifications, and Open311-compatible interchange. Townlight 311 <strong>0.2.0</strong> is included in the signed <strong>Townlight for Windows 1.11.0.1</strong> public beta.</p>
-  <p><span class="badge">0.2.0 &mdash; in the Windows 1.11.0.1 public beta</span></p>
+  <p class="lede">Townlight 311 is the Townlight module for resident service-request intake, privacy-aware tracking, staff workflow, records, notifications, and Open311-compatible interchange. Townlight 311 <strong>0.2.0</strong> is included in the signed <strong>Townlight for Windows 1.13.0.1</strong> public beta.</p>
+  <p><span class="badge">0.2.0 &mdash; in the Windows 1.13.0.1 public beta</span></p>
   <div class="callout" role="note" aria-labelledby="status-callout">
     <h2 id="status-callout">Release status &mdash; plain</h2>
     <ul>
-      <li>Townlight 311 is <strong>included in the signed <a href="https://github.com/townlight/townlight/releases/tag/townlight-windows-v1.11.0.1">Townlight for Windows 1.11.0.1</a></strong> public beta.</li>
-      <li>On two Windows PCs, a resident submitted a 311 request with a photo, followed its status and saw the public comment.</li>
+      <li>Townlight 311 is <strong>included in the signed <a href="https://github.com/townlight/townlight/releases/tag/townlight-windows-v1.13.0.1">Townlight for Windows 1.13.0.1</a></strong> public beta.</li>
       <li>The staff workflow completed eight observed milestones across 311, Communications and Parks.</li>
     </ul>
-    <p>These results come from the <a href="https://github.com/townlight/townlight/releases/download/townlight-windows-v1.10.0.1/ACCEPTANCE-Windows-1.10.0.1.md">Windows 1.10.0.1 acceptance record</a>. This is a public beta.</p>
+    <p>The staff workflow results come from the earlier <a href="https://github.com/townlight/townlight/releases/download/townlight-windows-v1.10.0.1/ACCEPTANCE-Windows-1.10.0.1.md">Windows 1.10.0.1 acceptance record</a>. This is a public beta.</p>
   </div>
 </header>
 <main id="main">
@@ -32,7 +31,7 @@
       <ul>
         <li>Resident intake with resident photos and privacy-aware tracking; resident-facing tracking does not expose internal detail. The recovery flow is designed so staff never disclose another resident's data.</li>
         <li>Department queues, assignment and transfer, staff lifecycle, duplicate handling, and reopen.</li>
-        <li>SMTP notifications with a durable outbox and states <code>sent</code>, <code>pending</code>, <code>failed</code>, and <code>uncertain</code>. Delivery is not guaranteed.</li>
+        <li>SMTP notifications with a durable outbox and states <code>pending</code>, <code>sending</code>, <code>sent</code>, <code>failed</code>, and <code>uncertain</code>. Delivery is not guaranteed.</li>
         <li>Open311 authenticated catalogue, read, and create with JSON/XML for the supported subset only. This is <strong>not full Open311 conformance</strong>.</li>
         <li>CSV/JSON import up to <strong>2 MiB</strong> and <strong>1000 rows</strong>, keyed by stable external IDs plus a source key, with an exact preview hash. Export is capped at <strong>10,000 requests</strong>; an export that would exceed the cap fails rather than truncating.</li>
         <li>Records/Data output: ZIP archives report the actual bytes written plus the operation history.</li>
@@ -54,8 +53,9 @@
     </article>
     <article class="card">
       <h2>Public Townlight Suite release</h2>
-      <p>Townlight for Windows <strong>1.11.0.1</strong> is the current public download. It <strong>includes Townlight 311 0.2.0</strong>.</p>
-      <p><a href="https://github.com/townlight/townlight/releases/tag/townlight-windows-v1.11.0.1">Download Townlight for Windows 1.11.0.1 from GitHub</a></p>
+      <p>Townlight for Windows <strong>1.13.0.1</strong> is the current public download. It <strong>includes Townlight 311 0.2.0</strong>.</p>
+      <p>Townlight for Windows 1.13.0.1 moves the suite to Townlight Core 1.3.0.dev4, which adds SharePoint and Microsoft 365 mail source types and a catalog import that does not depend on database collation. It ships Townlight Records 1.8.3, Townlight Meetings 1.0.9 and Townlight Code 1.0.11. All other modules are re-pinned to Core 1.3.0.dev4 with no version change. The Utilities, Library and Elections workflows are the same as in 1.12.0.1.</p>
+      <p><a href="https://github.com/townlight/townlight/releases/tag/townlight-windows-v1.13.0.1">Download Townlight for Windows 1.13.0.1 from GitHub</a></p>
     </article>
     <article class="card">
       <h2>Repository and manual</h2>
@@ -67,15 +67,15 @@
   <section class="card" style="margin-top:18px" aria-labelledby="faq-heading">
     <h2 id="faq-heading">FAQ</h2>
     <p><strong>Q: Is this released?</strong><br>
-    Yes, as a public beta. Townlight 311 0.2.0 ships in the signed Windows 1.11.0.1 installer. The Windows 1.10.0.1 acceptance record lists what was tested.</p>
+    Yes, as a public beta. Townlight 311 0.2.0 ships in the signed Windows 1.13.0.1 installer. The earlier Windows 1.10.0.1 acceptance record describes what was tested in that release.</p>
     <p><strong>Q: How do I get it?</strong><br>
-    Install Townlight for Windows 1.11.0.1 from the GitHub release page. Townlight 311 is part of that installer.</p>
+    Install Townlight for Windows 1.13.0.1 from the GitHub release page. Townlight 311 is part of that installer.</p>
     <p><strong>Q: What about Townlight Suite 1.9.3.2?</strong><br>
-    That earlier release does not contain Townlight 311. The Windows 1.11.0.1 upgrade test started from 1.10.0.1; see the <a href="https://github.com/townlight/townlight/releases/download/townlight-windows-v1.11.0.1/ACCEPTANCE-Windows-1.11.0.1.md">Windows 1.11.0.1 acceptance record</a>.</p>
+    That earlier release does not contain Townlight 311. The earlier Windows 1.11.0.1 upgrade test started from 1.10.0.1; see the <a href="https://github.com/townlight/townlight/releases/download/townlight-windows-v1.11.0.1/ACCEPTANCE-Windows-1.11.0.1.md">Windows 1.11.0.1 acceptance record</a>.</p>
     <p><strong>Q: Are delivery and integrations guaranteed?</strong><br>
     No. SMTP notification delivery is not guaranteed. Open311 is limited to the supported subset, and the portal and SMTP require separate deployment and configuration.</p>
   </section>
 </main>
-<footer><p>Code: Apache-2.0 · Documents: CC BY 4.0. Townlight 311 0.2.0 ships in the Windows 1.11.0.1 public beta.</p></footer>
+<footer><p>Code: Apache-2.0 · Documents: CC BY 4.0. Townlight 311 0.2.0 ships in the Windows 1.13.0.1 public beta.</p></footer>
 </body>
 </html>
