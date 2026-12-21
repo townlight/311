@@ -8,6 +8,8 @@ This module is released as part of the Townlight Windows suite. For the current 
 
 Townlight 311 0.2.0 is included in the signed [Townlight for Windows 1.13.0.1](https://github.com/townlight/townlight/releases/tag/townlight-windows-v1.13.0.1) public beta. In the earlier [Windows 1.10.0.1 acceptance record](https://github.com/townlight/townlight/releases/download/townlight-windows-v1.10.0.1/ACCEPTANCE-Windows-1.10.0.1.md), the staff workflow completed eight observed milestones across 311, Communications and Parks. This is a public beta, not a general-availability release.
 
+Townlight for Windows 1.13.0.1 was tested on the exact signed installer: a fresh installation and upgrades from 1.10.0.1, 1.11.0.1 and 1.12.0.1 passed, and uninstall kept every city data file unchanged. These tests use synthetic data and a test portal, not real city data.
+
 The principal package is the distribution **`townlight-311`**, imported as **`townlight_311`**.
 
 ## Workflow library
