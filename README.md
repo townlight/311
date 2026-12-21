@@ -4,7 +4,9 @@ Townlight 311 is the Townlight module for resident service-request intake, priva
 
 This module is released as part of the Townlight Windows suite. For the current release, see [Townlight Windows 1.13.0.1](https://github.com/townlight/townlight/releases/tag/townlight-windows-v1.13.0.1).
 
-## Status: 0.2.0 ships in the Windows 1.13.0.1 public beta
+## Windows 1.13.0.1 current release
+
+Townlight for Windows 1.13.0.1 is the current signed public beta. See the [release notes](https://github.com/townlight/townlight/releases/tag/townlight-windows-v1.13.0.1) and [acceptance record](https://github.com/townlight/townlight/releases/download/townlight-windows-v1.13.0.1/ACCEPTANCE-Windows-1.13.0.1.md).
 
 Townlight 311 0.2.0 is included in the signed [Townlight for Windows 1.13.0.1](https://github.com/townlight/townlight/releases/tag/townlight-windows-v1.13.0.1) public beta. In the earlier [Windows 1.10.0.1 acceptance record](https://github.com/townlight/townlight/releases/download/townlight-windows-v1.10.0.1/ACCEPTANCE-Windows-1.10.0.1.md), the staff workflow completed eight observed milestones across 311, Communications and Parks. This is a public beta, not a general-availability release.
 
