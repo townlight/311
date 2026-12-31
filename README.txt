@@ -64,7 +64,7 @@ The Open311 integration supports authenticated catalogue, read, and create opera
 
 ## Developer-only prototype helper API
 
-The old `townlight_311.main` FastAPI module is a **developer-only prototype helper API**. It is **not the Windows runtime** and is **not a complete standalone product**. Its existing helper routes are unchanged; do not confuse it with, or substitute it for, the implemented Windows routes (`/desktop/v1/service-requests`, with Open311 at `/desktop/v1/service-requests/open311/...`).
+The old `townlight_311.main` FastAPI module is a **developer-only prototype helper API**. It is **not the Windows runtime** and is **not a complete standalone product**. Its existing helper routes keep the same request and response formats; the new Agent-Ready access rules (public-agent policy, shared rate limit, OFF switch, and human-only token block) now apply. Do not confuse it with, or substitute it for, the implemented Windows routes (`/desktop/v1/service-requests`, with Open311 at `/desktop/v1/service-requests/open311/...`).
 
 ## Agent-Ready Standard v1.0
 

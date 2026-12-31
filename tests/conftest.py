@@ -6,6 +6,8 @@ from collections.abc import Iterator
 
 import pytest
 
+os.environ.pop("TOWNLIGHT_311_AGENT_ACCESS_PATH", None)
+os.environ.pop("TOWNLIGHT_PROFILE_ROOT", None)
 os.environ.setdefault("TOWNLIGHT_311_TESTING", "1")
 os.environ.setdefault("TOWNLIGHT_311_STAFF_API_KEY", "test-only-key")
 

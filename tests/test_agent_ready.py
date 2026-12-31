@@ -117,7 +117,7 @@ def test_discovery_endpoints_and_public_openapi() -> None:
     assert __version__ in llms.text
     for route in PUBLIC_ROUTES:
         assert route in llms.text
-    assert "operator controls are API-only on unreleased main; dedicated UI/CLI pending" in llms.text
+    assert "operator controls are API-only on unreleased `main`, dedicated UI/CLI pending" in llms.text
     assert "Policy changes and token administration" in llms.text
     assert "Municipal publication windows" not in llms.text
     assert "host module supplies operator UI controls" not in llms.text
@@ -158,6 +158,7 @@ def test_discovery_endpoints_and_public_openapi() -> None:
 
     static_llms = (REPO_ROOT / "docs" / "llms.txt").read_text(encoding="utf-8")
     static_api = (REPO_ROOT / "docs" / "AGENT-API.md").read_text(encoding="utf-8")
+    assert llms.text.splitlines() == static_llms.splitlines()
     for route in PUBLIC_ROUTES:
         assert route in static_llms
         assert route in static_api

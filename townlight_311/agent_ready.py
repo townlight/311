@@ -197,7 +197,15 @@ def _make_llms_wrapper(original: Any) -> Any:
         text = response.body.decode("utf-8")
         text = text.replace(
             "host module supplies operator UI controls",
+            "operator controls are API-only on unreleased `main`, dedicated UI/CLI pending",
+        )
+        text = text.replace(
             "operator controls are API-only on unreleased main; dedicated UI/CLI pending",
+            "operator controls are API-only on unreleased `main`, dedicated UI/CLI pending",
+        )
+        text = text.replace(
+            "- Operator controls (human operator session only): ",
+            "- Operator controls (human operator session only; API-only on unreleased `main`, dedicated UI/CLI pending): ",
         )
         text = text.replace(
             "Municipal publication windows, policy changes, and token administration",
@@ -212,7 +220,15 @@ def _make_llms_wrapper(original: Any) -> Any:
         for route in _PUBLIC_POST_ROUTES:
             text = text.replace(f"- `{route}`\n", f"- POST `{route}`\n")
         if "## Operator Control Surface Status" not in text:
-            text = text.rstrip("\n") + "\n" + _LLMS_STATUS_SECTION
+            status_block = _LLMS_STATUS_SECTION.lstrip("\n")
+            if "## References" in text:
+                text = text.replace("## References", status_block + "\n## References", 1)
+            else:
+                text = text.rstrip("\n") + "\n" + _LLMS_STATUS_SECTION
+        if "- Agent API guide:" not in text:
+            text = text.rstrip("\n") + (
+                "\n- Agent API guide: https://github.com/townlight/311/blob/main/docs/AGENT-API.md\n"
+            )
         return PlainTextResponse(
             text,
             status_code=response.status_code,
