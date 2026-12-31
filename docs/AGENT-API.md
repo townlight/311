@@ -5,7 +5,7 @@ Townlight 311 implements the [ForkCommons Agent-Ready Standard v1.0](https://git
 - **Tagged Windows release `townlight-windows-v1.13.0.3` (`1.13.0.3`):** Level 1. `install-manifest.json` describes the signed `Townlight-Windows-x64-1.13.0.3.msi`, its `SHA256SUMS-Windows-1.13.0.3.txt`, silent installation, headless bootstrap, and the `/health` probe. The Windows 1.13.0.3 MSI ships Townlight 311 0.2.0 with Townlight Core 1.3.0.dev4.
 - **Unreleased `main` (Townlight 311 0.2.0 + Townlight Core 1.3.0.dev5):** Level 3. Adds runtime discovery endpoints (`/robots.txt`, `/llms.txt`, `/api/v1/public/openapi.json`), operator-managed public-agent policy and rate limits, scoped delegated Bearer tokens, the `POST /api/v1/agent/mcp` JSON-RPC endpoint, and the persisted agent audit log.
 
-> **Operator control surface status on unreleased `main`:** The Level 3 operator controls are exposed as authenticated operator API routes (`/api/v1/agent/policy`, `/api/v1/agent/tokens`, `DELETE /api/v1/agent/tokens/{id}`, `/api/v1/agent/audit`) secured by a standalone operator staff key (`X-Townlight-311-Role: staff` plus `X-Townlight-311-Staff-Key: <configured secret>`, set via `TOWNLIGHT_311_STAFF_API_KEY`). That staff key gates only the Agent Access operator routes; the developer-only prototype helper routes are unchanged. A dedicated Agent Access UI panel or CLI command is pending; the API routes are the complete control surface today.
+> **Operator control surface status on unreleased `main`:** The Level 3 operator controls are exposed as authenticated operator API routes (`/api/v1/agent/policy`, `/api/v1/agent/tokens`, `DELETE /api/v1/agent/tokens/{id}`, `/api/v1/agent/audit`) secured by a standalone operator staff key (`X-Townlight-311-Role: staff` plus `X-Townlight-311-Staff-Key: <configured secret>`, set via `TOWNLIGHT_311_STAFF_API_KEY`). That staff key gates only the Agent Access operator routes; it does not gate the developer-only prototype helper routes, but the public-agent policy, shared rate limit, OFF switch, and human-only token block still apply to those routes. A dedicated Agent Access UI panel or CLI command is pending; the API routes are the complete control surface today.
 
 ## Default Operator Policy
 
@@ -35,18 +35,17 @@ The sidecar path resolves in this order: `TOWNLIGHT_311_AGENT_ACCESS_PATH`, `TOW
 | `GET /health` | Dependency/version health JSON (exempt from the public rate limit and OFF switch) |
 | `GET /` | Runtime status JSON |
 | `GET /townlight_311` | Public sample 311 support HTML |
-| `POST /api/v1/townlight_311/triage` | Deterministic triage suggestion (public compute route; excluded from the public OpenAPI schema because it is POST-only) |
 | `POST /api/v1/townlight_311/deduplicate` | Duplicate-candidate review checklist (public compute route; excluded from the public OpenAPI schema because it is POST-only) |
 | `POST /api/v1/townlight_311/routing` | Department routing plan (public compute route; excluded from the public OpenAPI schema because it is POST-only) |
 | `POST /api/v1/townlight_311/open311-export` | Open311-compatible export checklist (public compute route; excluded from the public OpenAPI schema because it is POST-only) |
 
 The public OpenAPI schema at `/api/v1/public/openapi.json` contains only the GET public routes (`/health`, `/`, `/townlight_311`); the POST-only public helper routes are documented here and in `/llms.txt` instead.
 
-The persistence routes `POST /api/v1/townlight_311/intake`, `GET /api/v1/townlight_311/intake/{request_id}`, and `GET /api/v1/townlight_311/triage/{request_id}` are excluded from the public OpenAPI schema, `/llms.txt`, `/robots.txt` allow rules, public-agent OFF switch, and public rate limit. They are blocked for delegated agent Bearer tokens by the human-only gate.
+The human-only persistence routes (`POST /api/v1/townlight_311/intake`, `POST /api/v1/townlight_311/triage`, `GET /api/v1/townlight_311/intake/{request_id}`, `GET /api/v1/townlight_311/triage/{request_id}`) are excluded from the public routes list in `/llms.txt`, the public OpenAPI schema, `/robots.txt` allow rules, the public-agent OFF switch, and the public rate limit. They are blocked for delegated agent Bearer tokens by the human-only gate. `POST /api/v1/townlight_311/triage` returns a stateless suggestion when `CIVIC311_REQUEST_DB_URL` is not configured, and persists a triage review record when it is configured; it is therefore treated as a human-only persistence route rather than a public compute route.
 
-All public routes and discovery share one per-client sliding-window rate limit (`TOWNLIGHT_311_AGENT_RATE_LIMIT_PER_MINUTE`, default `60` per minute) across `/llms.txt`, `/api/v1/public/openapi.json`, `/`, `/townlight_311`, and the public 311 helper POST routes. Exceeding it returns HTTP `429 Too Many Requests` with a `Retry-After` header and `{"error":{"code":"public_rate_limited",...}}`. `/health` and `/robots.txt` are exempt from the public rate limit.
+All public routes and discovery share one per-client sliding-window rate limit (`TOWNLIGHT_311_AGENT_RATE_LIMIT_PER_MINUTE`, default `60` per minute) across `/llms.txt`, `/api/v1/public/openapi.json`, `/`, `/townlight_311`, and the public 311 helper POST routes (`/api/v1/townlight_311/deduplicate`, `/api/v1/townlight_311/routing`, `/api/v1/townlight_311/open311-export`). Exceeding it returns HTTP `429 Too Many Requests` with a `Retry-After` header and `{"error":{"code":"public_rate_limited",...}}`. `/health` and `/robots.txt` are exempt from the public rate limit.
 
-Turning public agent access off (`public_agents_enabled=false`) returns HTTP `403` with `{"error":{"code":"public_agents_disabled",...}}` on `/`, `/townlight_311`, the public 311 helper POST routes, `/llms.txt`, and `/api/v1/public/openapi.json`. Because `/`, `/townlight_311`, and the public helper POST routes are shared public routes, this also blocks human visitors on those routes until public access is turned back on; `/health`, `/robots.txt`, and the persistence routes remain available.
+Turning public agent access off (`public_agents_enabled=false`) returns HTTP `403` with `{"error":{"code":"public_agents_disabled",...}}` on `/`, `/townlight_311`, the public 311 helper POST routes, `/llms.txt`, and `/api/v1/public/openapi.json`. Because `/`, `/townlight_311`, and the public helper POST routes are shared public routes, this also blocks human visitors on those routes until public access is turned back on; `/health`, `/robots.txt`, and the persistence routes (`POST /api/v1/townlight_311/intake`, `POST /api/v1/townlight_311/triage`, `GET /api/v1/townlight_311/intake/{request_id}`, `GET /api/v1/townlight_311/triage/{request_id}`) remain available.
 
 ## Level 3 Delegated Agent Access (Operator-Controlled, Default Off)
 
@@ -66,7 +65,7 @@ Every authenticated MCP call is recorded in the bounded persisted audit log (`GE
 
 The following routes are blocked for delegated `tl_agent_...` Bearer tokens with `403` (`This operation requires a human operator session.`), even when delegated access is enabled:
 
-- Service request intake and persisted request/triage retrieval routes (`/api/v1/townlight_311/intake`, `/api/v1/townlight_311/intake/{request_id}`, `/api/v1/townlight_311/triage/{request_id}`)
+- Service request intake, triage review persistence, and persisted request/triage retrieval routes (`POST /api/v1/townlight_311/intake`, `POST /api/v1/townlight_311/triage`, `GET /api/v1/townlight_311/intake/{request_id}`, `GET /api/v1/townlight_311/triage/{request_id}`)
 - Agent Access policy, token, and audit administration (`/api/v1/agent/policy`, `/api/v1/agent/tokens`, `/api/v1/agent/audit`)
 - API docs (`/openapi.json`, `/docs`, `/redoc`); agent tokens blocked
 

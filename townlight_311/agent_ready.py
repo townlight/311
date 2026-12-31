@@ -36,7 +36,11 @@ PUBLIC_ROUTES = (
     "/health",
     "/",
     "/townlight_311",
-    "/api/v1/townlight_311/triage",
+    "/api/v1/townlight_311/deduplicate",
+    "/api/v1/townlight_311/routing",
+    "/api/v1/townlight_311/open311-export",
+)
+_PUBLIC_POST_ROUTES = (
     "/api/v1/townlight_311/deduplicate",
     "/api/v1/townlight_311/routing",
     "/api/v1/townlight_311/open311-export",
@@ -54,9 +58,7 @@ _SELF_HANDLED_PATHS = frozenset({"/robots.txt", "/health", "/healthz"})
 _RATE_LIMITED_DISCOVERY_PATHS = frozenset({"/llms.txt", "/api/v1/public/openapi.json"})
 _ALLOWED_EXACT = tuple(dict.fromkeys([*DEFAULT_OPENAPI_EXACT, *PUBLIC_ROUTES]))
 _ALLOWED_PREFIXES = tuple(dict.fromkeys(DEFAULT_PUBLIC_PREFIXES))
-_DENIED_PREFIXES = tuple(
-    dict.fromkeys([*DEFAULT_PRIVATE_PREFIXES, "/api/v1/townlight_311/intake"])
-)
+_DENIED_PREFIXES = tuple(dict.fromkeys(DEFAULT_PRIVATE_PREFIXES))
 _require_operator_staff_key = staff_key_gate(
     "TOWNLIGHT_311_STAFF_API_KEY", "X-Townlight-311-Staff-Key"
 )
@@ -66,10 +68,11 @@ _LLMS_STATUS_SECTION = (
     "a dedicated Agent Access UI panel or CLI is pending.\n"
     "- Turning public agent access off also returns 403 `public_agents_disabled` on the shared "
     "public routes (`/`, `/townlight_311`, and the public 311 helper POST routes "
-    "`/api/v1/townlight_311/triage`, `/api/v1/townlight_311/deduplicate`, "
-    "`/api/v1/townlight_311/routing`, `/api/v1/townlight_311/open311-export`) for human visitors "
-    "until it is turned back on; `/health` and `/robots.txt` remain available, and the "
-    "persistence routes (`/api/v1/townlight_311/intake`, "
+    "`/api/v1/townlight_311/deduplicate`, `/api/v1/townlight_311/routing`, "
+    "`/api/v1/townlight_311/open311-export`) for human visitors until it is turned back on; "
+    "`/health` and `/robots.txt` remain available, and the persistence routes "
+    "(`POST /api/v1/townlight_311/intake`, `POST /api/v1/townlight_311/triage` "
+    "[persists a triage review when `CIVIC311_REQUEST_DB_URL` is configured], "
     "`GET /api/v1/townlight_311/intake/{request_id}`, "
     "`GET /api/v1/townlight_311/triage/{request_id}`) keep working.\n"
     "- Public rate limiting uses one shared per-client bucket across discovery (`/llms.txt`, "
@@ -203,9 +206,11 @@ def _make_llms_wrapper(original: Any) -> Any:
         text = text.replace(
             "- Policy changes and token administration require an authenticated human operator session and are blocked for agent Bearer tokens.",
             "- Policy changes and token administration require an authenticated human operator session and are blocked for agent Bearer tokens.\n"
-            "- Service request intake and persisted request/triage retrieval routes (`/api/v1/townlight_311/intake`, `GET /api/v1/townlight_311/intake/{request_id}`, `GET /api/v1/townlight_311/triage/{request_id}`) are blocked for agent Bearer tokens.\n"
+            "- Service request intake, triage review persistence, and persisted request/triage retrieval routes (`POST /api/v1/townlight_311/intake`, `POST /api/v1/townlight_311/triage`, `GET /api/v1/townlight_311/intake/{request_id}`, `GET /api/v1/townlight_311/triage/{request_id}`) are blocked for agent Bearer tokens.\n"
             "- API docs (`/openapi.json`, `/docs`, `/redoc`) are blocked for agent Bearer tokens.",
         )
+        for route in _PUBLIC_POST_ROUTES:
+            text = text.replace(f"- `{route}`\n", f"- POST `{route}`\n")
         if "## Operator Control Surface Status" not in text:
             text = text.rstrip("\n") + "\n" + _LLMS_STATUS_SECTION
         return PlainTextResponse(

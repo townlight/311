@@ -22,7 +22,8 @@ from townlight_311.agent_ready import (
     require_agent_operator,
     resolve_agent_access_path,
 )
-from townlight_311.main import app
+from townlight_311.main import _dispose_request_repository, app
+from townlight_311.persistence import ServiceRequestRepository
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 OPERATOR_HEADERS = {
@@ -49,7 +50,6 @@ INTAKE_PAYLOAD = {
     "location": "100 Main St",
 }
 PUBLIC_POST_ROUTES = {
-    "/api/v1/townlight_311/triage": TRIAGE_PAYLOAD,
     "/api/v1/townlight_311/deduplicate": DEDUPLICATE_PAYLOAD,
     "/api/v1/townlight_311/routing": ROUTING_PAYLOAD,
     "/api/v1/townlight_311/open311-export": OPEN311_PAYLOAD,
@@ -123,8 +123,11 @@ def test_discovery_endpoints_and_public_openapi() -> None:
     assert "host module supplies operator UI controls" not in llms.text
     assert "## Operator Control Surface Status" in llms.text
     assert "Turning public agent access off also returns 403" in llms.text
-    assert "Service request intake and persisted request/triage retrieval routes" in llms.text
+    assert "Service request intake, triage review persistence, and persisted request/triage retrieval routes" in llms.text
     assert "API docs (`/openapi.json`, `/docs`, `/redoc`) are blocked for agent Bearer tokens." in llms.text
+    assert "- `/api/v1/townlight_311/triage`\n" not in llms.text
+    for route in PUBLIC_POST_ROUTES:
+        assert f"- POST `{route}`\n" in llms.text, route
 
     public_openapi = client.get("/api/v1/public/openapi.json")
     assert public_openapi.status_code == 200
@@ -158,6 +161,11 @@ def test_discovery_endpoints_and_public_openapi() -> None:
     for route in PUBLIC_ROUTES:
         assert route in static_llms
         assert route in static_api
+    for route in PUBLIC_POST_ROUTES:
+        assert f"POST `{route}`" in static_llms
+        assert f"POST {route}" in static_api
+    assert "- `/api/v1/townlight_311/triage`\n" not in static_llms
+    assert "POST /api/v1/townlight_311/triage" in static_llms
     assert "Municipal publication windows" not in static_llms
     assert "Policy changes and token administration" in static_llms
     assert "## Operator Control Surface Status" in static_llms
@@ -220,6 +228,8 @@ def test_public_agents_off_switch_and_persistence_routes_still_work() -> None:
     intake = public_client.post("/api/v1/townlight_311/intake", json=INTAKE_PAYLOAD)
     assert intake.status_code == 200, intake.text
     assert intake.json()["request_id"] == "sr-001"
+    triage = public_client.post("/api/v1/townlight_311/triage", json=TRIAGE_PAYLOAD)
+    assert triage.status_code == 200, triage.text
 
 
 def test_public_rate_limit_and_health_exemption() -> None:
@@ -252,6 +262,10 @@ def test_public_rate_limit_and_health_exemption() -> None:
         assert limited_post.status_code == 429, path
         assert int(limited_post.headers["retry-after"]) >= 1
         assert limited_post.json()["error"]["code"] == "public_rate_limited"
+
+    # Staff and persistence routes are not subject to the public bucket.
+    triage = client.post("/api/v1/townlight_311/triage", json=TRIAGE_PAYLOAD)
+    assert triage.status_code == 200, triage.text
 
     # A different client address gets its own bucket.
     other = _client("198.51.100.29")
@@ -378,6 +392,7 @@ def test_human_only_gate_blocks_agent_tokens_on_persistence_and_control_routes()
 
     for method, path in (
         ("POST", "/api/v1/townlight_311/intake"),
+        ("POST", "/api/v1/townlight_311/triage"),
         ("GET", "/api/v1/townlight_311/intake/sr-001"),
         ("GET", "/api/v1/townlight_311/triage/sr-001"),
         ("GET", "/api/v1/agent/policy"),
@@ -410,9 +425,9 @@ def test_human_only_gate_blocks_agent_tokens_on_persistence_and_control_routes()
     ):
         assert agent_client.get(path, headers=agent_headers).status_code == 200, path
     triage = agent_client.post(
-        "/api/v1/townlight_311/triage",
+        "/api/v1/townlight_311/deduplicate",
         headers=agent_headers,
-        json=TRIAGE_PAYLOAD,
+        json=DEDUPLICATE_PAYLOAD,
     )
     assert triage.status_code == 200
 
@@ -564,3 +579,85 @@ def test_trusted_proxy_isolates_resident_public_rate_limit_buckets() -> None:
     )
     assert second.status_code == 429
     assert second.json()["error"]["code"] == "public_rate_limited"
+
+
+def test_triage_persistence_is_human_only_with_database_configured(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    db_path = tmp_path / "townlight_311-agent-ready.db"
+    db_url = f"sqlite+pysqlite:///{db_path.as_posix()}"
+    monkeypatch.setenv("CIVIC311_REQUEST_DB_URL", db_url)
+    _dispose_request_repository()
+    try:
+        operator_client = _operator_client()
+        minted = operator_client.post(
+            "/api/v1/agent/tokens",
+            headers=OPERATOR_HEADERS,
+            json={"name": "triage-persistence-agent", "scopes": ["read"]},
+        )
+        assert minted.status_code == 201, minted.text
+        agent_headers = {"Authorization": f"Bearer {minted.json()['bearer_token']}"}
+        agent_client = _client("198.51.100.27")
+
+        blocked = agent_client.post(
+            "/api/v1/townlight_311/triage",
+            headers=agent_headers,
+            json={
+                "request_id": "sr-9",
+                "category": "street",
+                "description": "blocked road hazard",
+                "location": "12 Elm",
+            },
+        )
+        assert blocked.status_code == 403
+        assert blocked.json()["detail"] == "This operation requires a human operator session."
+
+        _dispose_request_repository()
+        check_repo = ServiceRequestRepository(db_url=db_url)
+        try:
+            assert check_repo.get_triage_review("sr-9") is None
+        finally:
+            check_repo.engine.dispose()
+
+        human_client = _client("198.51.100.28")
+        saved = human_client.post(
+            "/api/v1/townlight_311/triage",
+            json={
+                "request_id": "sr-9",
+                "category": "street",
+                "description": "blocked road hazard",
+                "location": "12 Elm",
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["request_id"] == "sr-9"
+
+        _dispose_request_repository()
+        check_repo = ServiceRequestRepository(db_url=db_url)
+        try:
+            stored = check_repo.get_triage_review("sr-9")
+            assert stored is not None
+            assert stored.request_id == "sr-9"
+        finally:
+            check_repo.engine.dispose()
+
+        # Turning public agents off does not block the human-only triage persistence route.
+        policy = operator_client.put(
+            "/api/v1/agent/policy",
+            headers=OPERATOR_HEADERS,
+            json={"public_agents_enabled": False},
+        )
+        assert policy.status_code == 200
+        saved_off = human_client.post(
+            "/api/v1/townlight_311/triage",
+            json={
+                "request_id": "sr-10",
+                "category": "trash",
+                "description": "missed pickup",
+                "location": "20 Oak",
+            },
+        )
+        assert saved_off.status_code == 200, saved_off.text
+        assert saved_off.json()["request_id"] == "sr-10"
+    finally:
+        _dispose_request_repository()

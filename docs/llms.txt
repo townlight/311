@@ -13,10 +13,9 @@ Standard: ForkCommons Agent-Ready Standard v1.0
 - `/health`
 - `/`
 - `/townlight_311`
-- `/api/v1/townlight_311/triage`
-- `/api/v1/townlight_311/deduplicate`
-- `/api/v1/townlight_311/routing`
-- `/api/v1/townlight_311/open311-export`
+- POST `/api/v1/townlight_311/deduplicate`
+- POST `/api/v1/townlight_311/routing`
+- POST `/api/v1/townlight_311/open311-export`
 
 ## Delegated Agent Access (Operator-Controlled, Default Off)
 - MCP JSON-RPC endpoint: `POST /api/v1/agent/mcp` (requires scoped `Authorization: Bearer tl_agent_...` token and operator opt-in; operator controls are API-only on unreleased `main`, dedicated UI/CLI pending).
@@ -24,12 +23,12 @@ Standard: ForkCommons Agent-Ready Standard v1.0
 
 ## Human-Only Gates
 - Policy changes and token administration require an authenticated human operator session and are blocked for agent Bearer tokens.
-- Service request intake and persisted request/triage retrieval routes (`/api/v1/townlight_311/intake`, `GET /api/v1/townlight_311/intake/{request_id}`, `GET /api/v1/townlight_311/triage/{request_id}`) are blocked for agent Bearer tokens.
+- Service request intake, triage review persistence, and persisted request/triage retrieval routes (`POST /api/v1/townlight_311/intake`, `POST /api/v1/townlight_311/triage`, `GET /api/v1/townlight_311/intake/{request_id}`, `GET /api/v1/townlight_311/triage/{request_id}`) are blocked for agent Bearer tokens.
 - API docs (`/openapi.json`, `/docs`, `/redoc`) are blocked for agent Bearer tokens.
 
 ## Operator Control Surface Status
 - Agent Access policy, token, and audit controls are API-only on unreleased `main`; a dedicated Agent Access UI panel or CLI is pending.
-- Turning public agent access off also returns 403 `public_agents_disabled` on the shared public routes (`/`, `/townlight_311`, and the public 311 helper POST routes `/api/v1/townlight_311/triage`, `/api/v1/townlight_311/deduplicate`, `/api/v1/townlight_311/routing`, `/api/v1/townlight_311/open311-export`) for human visitors until it is turned back on; `/health` and `/robots.txt` remain available, and the persistence routes (`/api/v1/townlight_311/intake`, `GET /api/v1/townlight_311/intake/{request_id}`, `GET /api/v1/townlight_311/triage/{request_id}`) keep working.
+- Turning public agent access off also returns 403 `public_agents_disabled` on the shared public routes (`/`, `/townlight_311`, and the public 311 helper POST routes `/api/v1/townlight_311/deduplicate`, `/api/v1/townlight_311/routing`, `/api/v1/townlight_311/open311-export`) for human visitors until it is turned back on; `/health` and `/robots.txt` remain available, and the persistence routes (`POST /api/v1/townlight_311/intake`, `POST /api/v1/townlight_311/triage` [persists a triage review when `CIVIC311_REQUEST_DB_URL` is configured], `GET /api/v1/townlight_311/intake/{request_id}`, `GET /api/v1/townlight_311/triage/{request_id}`) keep working.
 - Public rate limiting uses one shared per-client bucket across discovery (`/llms.txt`, `/api/v1/public/openapi.json`) and the public routes (`/`, `/townlight_311`, and the public 311 helper POST routes).
 
 ## References
