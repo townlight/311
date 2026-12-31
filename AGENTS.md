@@ -24,6 +24,7 @@
 Run `bash scripts/verify-release.sh` before every push or release.
 
 - Agent-Ready rollout (`townlight_311/agent_ready.py`, `install-manifest.json`, `docs/AGENT-API.md`, `docs/llms.txt`, `tests/test_agent_ready.py`): verify with `agent_check.py verify-manifest install-manifest.json`, Draft 2020-12 schema validation, and `pytest tests/test_agent_ready.py -q`.
+- Persistence authorization: when `CIVIC311_REQUEST_DB_URL` is configured, the four intake/triage persistence routes require the operator staff key (`TOWNLIGHT_311_STAFF_API_KEY`); duplicate triage reviews return `409`.
 
 ## CHECK TESTS TWICE RULE (Scott, Dec 10 2026) - every project, every agent, every time
 

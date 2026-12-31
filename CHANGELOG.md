@@ -25,7 +25,8 @@ License note: versions already released keep the license they shipped with (AGPL
 ### Changed
 
 - Root metadata of the developer-only prototype helper API now points to the implemented Windows routes `/desktop/v1/service-requests`, with Open311 at `/desktop/v1/service-requests/open311/...`, and stale post-v0.2.0 roadmap and CivicAccess/CivicCode branding references were removed. Helper route request and response formats are unchanged; the new Agent-Ready access rules now apply.
-- Updated pinned Townlight Core to `1.3.0.dev5` and CI workflows to the matching Core commit; updated README, user manual, landing page, and documentation gates for Agent-Ready parity.
+- Updated pinned Townlight Core to `1.3.0.dev6` and CI workflows to the matching Core commit; updated README, user manual, landing page, and documentation gates for Agent-Ready parity.
+- Closed pre-existing repo debt: the four persistence routes now require the operator staff key when `CIVIC311_REQUEST_DB_URL` is configured, duplicate triage reviews return `409` instead of `500`, and older CI action references are pinned to full commit SHAs.
 
 ### Notes
 

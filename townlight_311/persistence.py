@@ -52,6 +52,14 @@ class StoredTriageReview:
     created_at: datetime
 
 
+class DuplicateTriageReviewError(ValueError):
+    """Raised when a triage review already exists for the requested request_id."""
+
+    def __init__(self, request_id: str) -> None:
+        super().__init__(f"Triage review already exists for request_id {request_id!r}.")
+        self.request_id = request_id
+
+
 class ServiceRequestRepository:
     """SQLAlchemy-backed resident service request and triage-review records."""
 
@@ -126,6 +134,13 @@ class ServiceRequestRepository:
             created_at=datetime.now(UTC),
         )
         with self.engine.begin() as connection:
+            exists = connection.execute(
+                sa.select(triage_review_records.c.request_id).where(
+                    triage_review_records.c.request_id == stored.request_id
+                )
+            ).first()
+            if exists is not None:
+                raise DuplicateTriageReviewError(stored.request_id)
             connection.execute(
                 triage_review_records.insert().values(
                     request_id=stored.request_id,

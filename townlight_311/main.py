@@ -3,15 +3,19 @@
 import os
 from importlib.metadata import version as _pkg_version
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from townlight_311 import __version__
-from townlight_311.agent_ready import mount_311_agent_ready
+from townlight_311.agent_ready import _require_operator_staff_key, mount_311_agent_ready
 from townlight_311.deduplication import check_duplicate_candidates
 from townlight_311.open311_export import build_open311_export
-from townlight_311.persistence import ServiceRequestRepository, StoredTriageReview
+from townlight_311.persistence import (
+    DuplicateTriageReviewError,
+    ServiceRequestRepository,
+    StoredTriageReview,
+)
 from townlight_311.public_ui import render_public_lookup_page
 from townlight_311.request_intake import create_service_request_stub
 from townlight_311.routing import plan_department_route
@@ -103,7 +107,8 @@ def public_townlight_311_page() -> str:
 
 
 @app.post("/api/v1/townlight_311/intake")
-def service_request_intake(request: IntakeRequest) -> dict[str, object]:
+def service_request_intake(request: IntakeRequest, http_request: Request) -> dict[str, object]:
+    _require_persistence_staff_key(http_request)
     result = _create_service_request(
         request_id=request.request_id,
         category=request.category,
@@ -114,7 +119,8 @@ def service_request_intake(request: IntakeRequest) -> dict[str, object]:
 
 
 @app.get("/api/v1/townlight_311/intake/{request_id}")
-def get_service_request(request_id: str) -> dict[str, object]:
+def get_service_request(request_id: str, http_request: Request) -> dict[str, object]:
+    _require_persistence_staff_key(http_request)
     if _request_database_url() is None:
         raise HTTPException(
             status_code=503,
@@ -136,14 +142,27 @@ def get_service_request(request_id: str) -> dict[str, object]:
 
 
 @app.post("/api/v1/townlight_311/triage")
-def triage(request: TriageRequest) -> dict[str, object]:
+def triage(request: TriageRequest, http_request: Request) -> dict[str, object]:
+    _require_persistence_staff_key(http_request)
     if _request_database_url() is not None:
-        stored = _get_request_repository().create_triage_review(
-            request_id=request.request_id,
-            category=request.category,
-            description=request.description,
-            location=request.location,
-        )
+        try:
+            stored = _get_request_repository().create_triage_review(
+                request_id=request.request_id,
+                category=request.category,
+                description=request.description,
+                location=request.location,
+            )
+        except DuplicateTriageReviewError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": "A triage review already exists for this request_id.",
+                    "fix": (
+                        "Use a new request_id or GET /api/v1/townlight_311/triage/{request_id} "
+                        "to read the existing review."
+                    ),
+                },
+            ) from exc
         return _stored_triage_response(stored)
 
     return suggest_triage(
@@ -154,7 +173,8 @@ def triage(request: TriageRequest) -> dict[str, object]:
 
 
 @app.get("/api/v1/townlight_311/triage/{request_id}")
-def get_triage_review(request_id: str) -> dict[str, object]:
+def get_triage_review(request_id: str, http_request: Request) -> dict[str, object]:
+    _require_persistence_staff_key(http_request)
     if _request_database_url() is None:
         raise HTTPException(
             status_code=503,
@@ -204,6 +224,16 @@ def open311_export(request: Open311ExportRequest) -> dict[str, object]:
 
 def _request_database_url() -> str | None:
     return os.environ.get("CIVIC311_REQUEST_DB_URL")
+
+
+def _require_persistence_staff_key(http_request: Request) -> None:
+    """Require the operator staff key on persistence routes when a database is configured."""
+    if _request_database_url() is None:
+        return
+    _require_operator_staff_key(
+        role=http_request.headers.get("X-Townlight-311-Role"),
+        staff_key=http_request.headers.get("X-Townlight-311-Staff-Key"),
+    )
 
 
 def _get_request_repository() -> ServiceRequestRepository:
