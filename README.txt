@@ -66,6 +66,19 @@ The Open311 integration supports authenticated catalogue, read, and create opera
 
 The old `townlight_311.main` FastAPI module is a **developer-only prototype helper API**. It is **not the Windows runtime** and is **not a complete standalone product**. Its existing helper routes are unchanged; do not confuse it with, or substitute it for, the implemented Windows routes (`/desktop/v1/service-requests`, with Open311 at `/desktop/v1/service-requests/open311/...`).
 
+## Agent-Ready Standard v1.0
+
+Townlight 311 implements the ForkCommons Agent-Ready Standard v1.0 (https://github.com/forkcommons/.github/blob/main/docs/AGENT-READY-STANDARD.md). The tagged Windows release townlight-windows-v1.13.0.3 is Level 1 (install-manifest.json); unreleased main adds Level 3 discovery and operator controls (docs/AGENT-API.md).
+
+- Discovery: GET /robots.txt, GET /llms.txt, GET /api/v1/public/openapi.json.
+- Public routes: GET /, GET /health, GET /townlight_311, and the public 311 helper POST routes POST /api/v1/townlight_311/triage, POST /api/v1/townlight_311/deduplicate, POST /api/v1/townlight_311/routing, and POST /api/v1/townlight_311/open311-export (the POST-only routes are excluded from the public OpenAPI schema).
+- Operator controls (human operator staff key session only; API-only on unreleased main, dedicated UI/CLI pending): /api/v1/agent/policy, /api/v1/agent/tokens, DELETE /api/v1/agent/tokens/{id}, /api/v1/agent/audit.
+- Delegated agent MCP endpoint: POST /api/v1/agent/mcp (default off; scoped Authorization: Bearer tl_agent_... tokens; tool townlight_311_health).
+- Human-only gates: the persistence routes /api/v1/townlight_311/intake, GET /api/v1/townlight_311/intake/{request_id}, and GET /api/v1/townlight_311/triage/{request_id}, Agent Access policy/token/audit controls, and API docs (/openapi.json, /docs, /redoc) are blocked for delegated agent Bearer tokens.
+- Turning public agent access off also blocks the shared public routes /, /townlight_311, and the public 311 helper POST routes for human visitors until it is turned back on; /health and /robots.txt remain available, and the persistence routes keep working. Public rate limiting uses one shared per-client bucket across discovery and the public routes (default 60 requests/minute, TOWNLIGHT_311_AGENT_RATE_LIMIT_PER_MINUTE).
+
+The standalone operator staff key (TOWNLIGHT_311_STAFF_API_KEY, X-Townlight-311-Role: staff, X-Townlight-311-Staff-Key) gates only the Agent Access operator routes; the developer-only prototype helper routes are unchanged. See docs/AGENT-API.md and install-manifest.json.
+
 ## Development
 
 ```bash

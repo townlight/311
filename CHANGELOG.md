@@ -20,10 +20,12 @@ License note: versions already released keep the license they shipped with (AGPL
 - Authenticated Open311 catalogue/read/create with JSON/XML for the supported subset only (not full Open311 conformance).
 - CSV/JSON import up to 2 MiB and 1000 rows, with stable external IDs, source key, and exact preview hash.
 - Export capped at 10,000 requests, which fails instead of truncating when the limit would be exceeded.
+- ForkCommons Agent-Ready Standard v1.0 rollout: runtime discovery endpoints (`/robots.txt`, `/llms.txt`, `/api/v1/public/openapi.json`), operator-managed public-agent policy and shared rate limit, scoped delegated Bearer tokens, `POST /api/v1/agent/mcp` JSON-RPC endpoint with `townlight_311_health` tool, persisted audit log, human-only gate for persistence/control routes, `install-manifest.json`, `docs/AGENT-API.md`, `docs/llms.txt`, and `tests/test_agent_ready.py`.
 
 ### Changed
 
 - Root metadata of the developer-only prototype helper API now points to the implemented Windows routes `/desktop/v1/service-requests`, with Open311 at `/desktop/v1/service-requests/open311/...`, and stale post-v0.2.0 roadmap and CivicAccess/CivicCode branding references were removed. Helper routes are unchanged.
+- Updated pinned Townlight Core to `1.3.0.dev5` and CI workflows to the matching Core commit; updated README, user manual, landing page, and documentation gates for Agent-Ready parity.
 
 ### Notes
 
