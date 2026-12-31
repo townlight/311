@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from townlight_311 import __version__
+from townlight_311.agent_ready import mount_311_agent_ready
 from townlight_311.deduplication import check_duplicate_candidates
 from townlight_311.open311_export import build_open311_export
 from townlight_311.persistence import ServiceRequestRepository, StoredTriageReview
@@ -251,3 +252,6 @@ def _stored_triage_response(stored: StoredTriageReview) -> dict[str, object]:
         "disclaimer": stored.disclaimer,
         "created_at": stored.created_at.isoformat(),
     }
+
+
+mount_311_agent_ready(app)

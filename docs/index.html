@@ -76,6 +76,11 @@
     <p><strong>Q: Are delivery and integrations guaranteed?</strong><br>
     No. SMTP notification delivery is not guaranteed. Open311 is limited to the supported subset, and the portal and SMTP require separate deployment and configuration.</p>
   </section>
+  <section class="card" style="margin-top:18px" aria-labelledby="agent-ready">
+    <h2 id="agent-ready">Agent-Ready Standard v1.0</h2>
+    <p>On unreleased <code>main</code>, Townlight 311 publishes <code>/robots.txt</code>, <code>/llms.txt</code>, and a read-only OpenAPI description at <code>/api/v1/public/openapi.json</code>. Public agents can read the root status JSON, the public sample 311 support page at <code>/townlight_311</code>, and the public 311 helper POST routes (<code>/api/v1/townlight_311/deduplicate</code>, <code>/routing</code>, <code>/open311-export</code>). AI model training crawlers are off by default. Staff control public-agent access, scoped delegated tokens, and the shared rate limit through the authenticated Agent Access API on unreleased <code>main</code>, not the Windows app; a dedicated UI panel or CLI is pending. The tagged Windows 1.13.0.3 release is Level 1; unreleased <code>main</code> adds Level 3 controls.</p>
+    <p><a href="https://github.com/townlight/311/blob/main/docs/AGENT-API.md">Agent API guide</a> · <a href="https://github.com/townlight/311/blob/main/install-manifest.json">Install manifest</a> · <a href="https://github.com/townlight/311/blob/main/docs/llms.txt">llms.txt</a></p>
+  </section>
 </main>
 <footer><p>Code: Apache-2.0 · Documents: CC BY 4.0. Townlight 311 0.2.0 ships in the Windows 1.13.0.3 public beta.</p></footer>
 </body>

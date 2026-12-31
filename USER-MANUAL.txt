@@ -35,6 +35,36 @@ Townlight 311 is the Townlight module for resident service-request intake, priva
 - Export is capped at **10,000 requests**; an export that would exceed the cap fails rather than truncating.
 - Open311 support covers authenticated catalogue, read, and create with JSON/XML for the supported subset only. It is **not full Open311 conformance**.
 
+## Agent-Ready Standard v1.0
+
+### For Non-Technical Users
+
+On unreleased main, Townlight 311 publishes a small public discovery surface for automated assistants: /robots.txt, /llms.txt, and a read-only OpenAPI description at /api/v1/public/openapi.json. Public agents can read the root status JSON, the public sample 311 support page at /townlight_311, and the public 311 helper POST routes (/api/v1/townlight_311/deduplicate, /routing, /open311-export). AI model training crawlers are off by default.
+
+Staff can turn public-agent access on or off and set a per-minute rate limit through the authenticated Agent Access API (/api/v1/agent/policy). These Agent Access controls are part of the unreleased prototype API on main, not the Windows app. Turning public-agent access off also pauses the shared public routes (/, /townlight_311, and the public 311 helper POST routes) for human visitors until it is turned back on; /health and /robots.txt stay available, and the persistence routes keep working. Delegated agent access is off until a staff operator mints a scoped token and enables it. The intake and triage persistence routes (POST /api/v1/townlight_311/intake, POST /api/v1/townlight_311/triage, which saves a triage review when a request database is configured), the persisted request/triage retrieval routes, Agent Access controls, and API documentation pages are human-only and cannot be used by delegated agent tokens.
+
+### For IT and Technical Staff
+
+- Discovery endpoints: GET /robots.txt, GET /llms.txt, GET /api/v1/public/openapi.json.
+- Public routes (policy and shared per-client rate limit): GET /, GET /townlight_311, POST /api/v1/townlight_311/deduplicate, POST /api/v1/townlight_311/routing, POST /api/v1/townlight_311/open311-export; GET /health and GET /robots.txt are exempt.
+- Human-only persistence routes (not public, not rate-limited, blocked for delegated agent tokens): POST /api/v1/townlight_311/intake, POST /api/v1/townlight_311/triage (persists a triage review when CIVIC311_REQUEST_DB_URL is configured), GET /api/v1/townlight_311/intake/{request_id}, GET /api/v1/townlight_311/triage/{request_id}.
+- Operator controls (operator staff key session: X-Townlight-311-Role: staff plus X-Townlight-311-Staff-Key; API-only on unreleased main, dedicated UI/CLI pending): GET/PUT /api/v1/agent/policy, GET/POST /api/v1/agent/tokens, DELETE /api/v1/agent/tokens/{id}, GET /api/v1/agent/audit.
+- Delegated MCP endpoint: POST /api/v1/agent/mcp (JSON-RPC 2.0; default off; scoped Authorization: Bearer tl_agent_... tokens; tool townlight_311_health).
+- Environment defaults: TOWNLIGHT_311_PUBLIC_AGENTS_ENABLED (default true), TOWNLIGHT_311_AI_TRAINING_ALLOWED (default false), TOWNLIGHT_311_DELEGATED_AGENTS_ENABLED (default false), TOWNLIGHT_311_AGENT_RATE_LIMIT_PER_MINUTE (default 60), TOWNLIGHT_311_AGENT_ACCESS_PATH (sidecar path). Invalid boolean values fail closed; invalid rate-limit values fall back to 60; once the sidecar exists, it wins over environment defaults.
+- See docs/AGENT-API.md for the full route and policy reference, and install-manifest.json for the Windows 1.13.0.3 Level 1 manifest.
+
+### Architecture
+
+    flowchart LR
+    Agent["Public agent or delegated MCP agent"] --> Discovery["Discovery: /robots.txt, /llms.txt, /api/v1/public/openapi.json"]
+    Agent --> Public["Public routes: /, /health, /townlight_311, public 311 helper POST routes"]
+    Operator["Human operator (staff key)"] --> Controls["Agent Access API: policy, tokens, audit"]
+    Controls --> Store["Agent Access sidecar (policy, tokens, audit log)"]
+    Store --> Policy["Public-agent OFF switch and shared rate limit"]
+    Policy --> Public
+    Agent --> MCP["POST /api/v1/agent/mcp (scoped Bearer, default off)"]
+    Store --> MCP
+
 ## Technical Architecture
 
 ```mermaid

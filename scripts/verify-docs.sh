@@ -34,6 +34,11 @@ required=(
   "townlight_311/routing.py"
   "townlight_311/open311_export.py"
   "townlight_311/public_ui.py"
+  "townlight_311/agent_ready.py"
+  "install-manifest.json"
+  "docs/AGENT-API.md"
+  "docs/llms.txt"
+  "tests/test_agent_ready.py"
 )
 
 echo "==> Required-artifact check"
