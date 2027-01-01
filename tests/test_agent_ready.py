@@ -124,6 +124,7 @@ def test_discovery_endpoints_and_public_openapi() -> None:
     assert "## Operator Control Surface Status" in llms.text
     assert "Turning public agent access off also returns 403" in llms.text
     assert "Service request intake, triage review persistence, and persisted request/triage retrieval routes" in llms.text
+    assert "When `CIVIC311_REQUEST_DB_URL` is configured, these four routes also require the operator staff key" in llms.text
     assert "API docs (`/openapi.json`, `/docs`, `/redoc`) are blocked for agent Bearer tokens." in llms.text
     assert "- `/api/v1/townlight_311/triage`\n" not in llms.text
     for route in PUBLIC_POST_ROUTES:
@@ -171,7 +172,7 @@ def test_discovery_endpoints_and_public_openapi() -> None:
     assert "Policy changes and token administration" in static_llms
     assert "## Operator Control Surface Status" in static_llms
     assert "townlight_core_version" in static_api
-    assert "1.3.0.dev5" in static_api
+    assert "1.3.0.dev6" in static_api
     assert "TOWNLIGHT_311_STAFF_API_KEY" in static_api
     assert "townlight-311.json" in static_api
 
@@ -623,6 +624,7 @@ def test_triage_persistence_is_human_only_with_database_configured(
         human_client = _client("198.51.100.28")
         saved = human_client.post(
             "/api/v1/townlight_311/triage",
+            headers=OPERATOR_HEADERS,
             json={
                 "request_id": "sr-9",
                 "category": "street",
@@ -651,6 +653,7 @@ def test_triage_persistence_is_human_only_with_database_configured(
         assert policy.status_code == 200
         saved_off = human_client.post(
             "/api/v1/townlight_311/triage",
+            headers=OPERATOR_HEADERS,
             json={
                 "request_id": "sr-10",
                 "category": "trash",
@@ -660,5 +663,194 @@ def test_triage_persistence_is_human_only_with_database_configured(
         )
         assert saved_off.status_code == 200, saved_off.text
         assert saved_off.json()["request_id"] == "sr-10"
+
+        # A caller with no staff key cannot persist or read records when a database is configured.
+        unauthenticated = human_client.post(
+            "/api/v1/townlight_311/triage",
+            json={
+                "request_id": "sr-11",
+                "category": "trash",
+                "description": "missed pickup",
+                "location": "20 Oak",
+            },
+        )
+        assert unauthenticated.status_code == 403
+        assert unauthenticated.json()["detail"]["message"] == "Staff role required."
+        assert human_client.get("/api/v1/townlight_311/triage/sr-9").status_code == 403
+        assert human_client.get("/api/v1/townlight_311/intake/sr-9").status_code == 403
+        _dispose_request_repository()
+        check_repo = ServiceRequestRepository(db_url=db_url)
+        try:
+            assert check_repo.get_triage_review("sr-11") is None
+        finally:
+            check_repo.engine.dispose()
     finally:
         _dispose_request_repository()
+
+
+class _UvicornRootPath:
+    """Simulate uvicorn setting scope['path'] = root_path + request path."""
+
+    def __init__(self, target_app: Any, root_path: str) -> None:
+        self.app = target_app
+        self.root_path = root_path
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "http":
+            scope = dict(scope)
+            scope["root_path"] = self.root_path
+            scope["path"] = self.root_path + scope["path"]
+        await self.app(scope, receive, send)
+
+
+def test_trailing_newline_path_cannot_bypass_public_policy_or_rate_limit() -> None:
+    operator_client = _operator_client()
+    off = operator_client.put(
+        "/api/v1/agent/policy",
+        headers=OPERATOR_HEADERS,
+        json={"public_agents_enabled": False},
+    )
+    assert off.status_code == 200
+
+    client = _client("198.51.100.41")
+    for path in (
+        "/townlight_311%0A",
+        "/llms.txt%0A",
+        "/api/v1/public/openapi.json%0A",
+    ):
+        response = client.get(path)
+        assert response.status_code == 403, path
+        assert response.json()["error"]["code"] == "public_agents_disabled"
+    for path, payload in PUBLIC_POST_ROUTES.items():
+        response = client.post(path + "%0A", json=payload)
+        assert response.status_code == 403, path
+        assert response.json()["error"]["code"] == "public_agents_disabled"
+
+    enabled = operator_client.put(
+        "/api/v1/agent/policy",
+        headers=OPERATOR_HEADERS,
+        json={"public_agents_enabled": True, "rate_limit_per_minute": 1},
+    )
+    assert enabled.status_code == 200
+    app.state.public_rate_limiter.reset()
+
+    limited_client = _client("198.51.100.42")
+    first = limited_client.post(
+        "/api/v1/townlight_311/deduplicate%0A",
+        json=PUBLIC_POST_ROUTES["/api/v1/townlight_311/deduplicate"],
+    )
+    assert first.status_code != 429, first.text
+    for _ in range(2):
+        limited = limited_client.post(
+            "/api/v1/townlight_311/deduplicate%0A",
+            json=PUBLIC_POST_ROUTES["/api/v1/townlight_311/deduplicate"],
+        )
+        assert limited.status_code == 429, limited.text
+        assert limited.json()["error"]["code"] == "public_rate_limited"
+
+    other = _client("198.51.100.43")
+    first_page = other.get("/townlight_311%0A")
+    assert first_page.status_code in {200, 404}, first_page.text
+    second_page = other.get("/townlight_311%0A")
+    assert second_page.status_code == 429
+    assert second_page.json()["error"]["code"] == "public_rate_limited"
+
+
+def test_trailing_slash_root_path_enforces_public_policy_rate_limit_and_mcp() -> None:
+    operator_client = _operator_client()
+    minted = operator_client.post(
+        "/api/v1/agent/tokens",
+        headers=OPERATOR_HEADERS,
+        json={"name": "trailing-slash-root-agent", "scopes": ["read"]},
+    )
+    assert minted.status_code == 201, minted.text
+    token = minted.json()["bearer_token"]
+    off = operator_client.put(
+        "/api/v1/agent/policy",
+        headers=OPERATOR_HEADERS,
+        json={"delegated_agents_enabled": True, "public_agents_enabled": False},
+    )
+    assert off.status_code == 200
+
+    prefixed = TestClient(app, client=("198.51.100.31", 50000), root_path="/311/")
+    for path in (
+        "/311//townlight_311",
+        "/311//llms.txt",
+        "/311//api/v1/public/openapi.json",
+    ):
+        response = prefixed.get(path)
+        assert response.status_code == 403, (path, response.text)
+        assert response.json()["error"]["code"] == "public_agents_disabled"
+    for path, payload in PUBLIC_POST_ROUTES.items():
+        response = prefixed.post("/311/" + path, json=payload)
+        assert response.status_code == 403, (path, response.text)
+        assert response.json()["error"]["code"] == "public_agents_disabled"
+
+    mcp = prefixed.post(
+        "/311//api/v1/agent/mcp",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+    )
+    assert mcp.status_code == 200, mcp.text
+    assert "result" in mcp.json()
+
+    enabled = operator_client.put(
+        "/api/v1/agent/policy",
+        headers=OPERATOR_HEADERS,
+        json={"public_agents_enabled": True, "rate_limit_per_minute": 1},
+    )
+    assert enabled.status_code == 200
+    app.state.public_rate_limiter.reset()
+    limited = TestClient(app, client=("198.51.100.32", 50000), root_path="/311/")
+    first = limited.post(
+        "/311//api/v1/townlight_311/deduplicate",
+        json=PUBLIC_POST_ROUTES["/api/v1/townlight_311/deduplicate"],
+    )
+    assert first.status_code != 429, first.text
+    for _ in range(2):
+        blocked = limited.post(
+            "/311//api/v1/townlight_311/deduplicate",
+            json=PUBLIC_POST_ROUTES["/api/v1/townlight_311/deduplicate"],
+        )
+        assert blocked.status_code == 429, blocked.text
+        assert blocked.json()["error"]["code"] == "public_rate_limited"
+
+
+def test_odd_root_path_values_enforce_public_policy_and_rate_limit() -> None:
+    operator_client = _operator_client()
+    off = operator_client.put(
+        "/api/v1/agent/policy",
+        headers=OPERATOR_HEADERS,
+        json={"public_agents_enabled": False},
+    )
+    assert off.status_code == 200
+
+    for index, root_path in enumerate(("311", "311/", "//311")):
+        wrapped = _UvicornRootPath(app, root_path)
+        client = TestClient(wrapped, client=(f"198.51.100.{60 + index}", 50000))
+        for path in ("/", "/townlight_311", "/llms.txt", "/api/v1/public/openapi.json"):
+            response = client.get(path)
+            assert response.status_code == 403, (root_path, path, response.text)
+            assert response.json()["error"]["code"] == "public_agents_disabled"
+        post_response = client.post(
+            "/api/v1/townlight_311/deduplicate",
+            json=PUBLIC_POST_ROUTES["/api/v1/townlight_311/deduplicate"],
+        )
+        assert post_response.status_code == 403, (root_path, post_response.text)
+        assert post_response.json()["error"]["code"] == "public_agents_disabled"
+
+    enabled = operator_client.put(
+        "/api/v1/agent/policy",
+        headers=OPERATOR_HEADERS,
+        json={"public_agents_enabled": True, "rate_limit_per_minute": 1},
+    )
+    assert enabled.status_code == 200
+    for index, root_path in enumerate(("311", "311/", "//311")):
+        app.state.public_rate_limiter.reset()
+        wrapped = _UvicornRootPath(app, root_path)
+        client = TestClient(wrapped, client=(f"198.51.100.{70 + index}", 50000))
+        first = client.get("/townlight_311")
+        assert first.status_code == 200, (root_path, first.text)
+        second = client.get("/townlight_311")
+        assert second.status_code == 429, (root_path, second.text)
+        assert second.json()["error"]["code"] == "public_rate_limited"

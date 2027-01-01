@@ -43,7 +43,7 @@
     "audit_endpoint": "/api/v1/agent/audit"
   },
   "human_only_gates": [
-    "Service request intake, triage review persistence, and persisted request/triage retrieval routes (POST /api/v1/townlight_311/intake, POST /api/v1/townlight_311/triage, GET /api/v1/townlight_311/intake/{request_id}, GET /api/v1/townlight_311/triage/{request_id})",
+    "Service request intake, triage review persistence, and persisted request/triage retrieval routes (POST /api/v1/townlight_311/intake, POST /api/v1/townlight_311/triage, GET /api/v1/townlight_311/intake/{request_id}, GET /api/v1/townlight_311/triage/{request_id}); require the operator staff key when CIVIC311_REQUEST_DB_URL is configured",
     "Agent Access policy, token, and audit administration (/api/v1/agent/policy, /api/v1/agent/tokens, /api/v1/agent/audit)",
     "API docs (/openapi.json, /docs, /redoc); agent tokens blocked"
   ]
