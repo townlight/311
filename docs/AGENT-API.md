@@ -3,7 +3,7 @@
 Townlight 311 implements the [ForkCommons Agent-Ready Standard v1.0](https://github.com/forkcommons/.github/blob/main/docs/AGENT-READY-STANDARD.md).
 
 - **Tagged Windows release `townlight-windows-v1.13.0.3` (`1.13.0.3`):** Level 1. `install-manifest.json` describes the signed `Townlight-Windows-x64-1.13.0.3.msi`, its `SHA256SUMS-Windows-1.13.0.3.txt`, silent installation, headless bootstrap, and the `/health` probe. The Windows 1.13.0.3 MSI ships Townlight 311 0.2.0 with Townlight Core 1.3.0.dev4.
-- **Unreleased `main` (Townlight 311 0.2.0 + Townlight Core 1.3.0.dev6):** Level 3. Adds runtime discovery endpoints (`/robots.txt`, `/llms.txt`, `/api/v1/public/openapi.json`), operator-managed public-agent policy and rate limits, scoped delegated Bearer tokens, the `POST /api/v1/agent/mcp` JSON-RPC endpoint, and the persisted agent audit log.
+- **Unreleased `main` (Townlight 311 0.2.0 + Townlight Core 1.3.0.dev7):** Level 3. Adds runtime discovery endpoints (`/robots.txt`, `/llms.txt`, `/api/v1/public/openapi.json`), operator-managed public-agent policy and rate limits, scoped delegated Bearer tokens, the `POST /api/v1/agent/mcp` JSON-RPC endpoint, and the persisted agent audit log.
 
 > **Operator control surface status on unreleased `main`:** The Level 3 operator controls are exposed as authenticated operator API routes (`/api/v1/agent/policy`, `/api/v1/agent/tokens`, `DELETE /api/v1/agent/tokens/{id}`, `/api/v1/agent/audit`) secured by a standalone operator staff key (`X-Townlight-311-Role: staff` plus `X-Townlight-311-Staff-Key: <configured secret>`, set via `TOWNLIGHT_311_STAFF_API_KEY`). That staff key gates the Agent Access operator routes and, when `CIVIC311_REQUEST_DB_URL` is configured, the four persistence routes; it does not gate the stateless developer-only prototype helper routes, but the public-agent policy, shared rate limit, OFF switch, and human-only token block still apply to those routes. A dedicated Agent Access UI panel or CLI command is pending; the API routes are the complete control surface today.
 
@@ -23,7 +23,7 @@ The sidecar path resolves in this order: `TOWNLIGHT_311_AGENT_ACCESS_PATH`, `TOW
 
 | Method & Path | Purpose |
 | :--- | :--- |
-| `GET /health` | JSON liveness probe (`{"status":"ok","service":"townlight_311","version":"0.2.0","townlight_core_version":"1.3.0.dev6"}`); always available |
+| `GET /health` | JSON liveness probe (`{"status":"ok","service":"townlight_311","version":"0.2.0","townlight_core_version":"1.3.0.dev7"}`); always available |
 | `GET /robots.txt` | Crawler rules with `Content-Signal` matching active policy and `Allow` before `Disallow`; always available |
 | `GET /llms.txt` | Plain-Markdown overview, public routes, operator controls, and human-only gates (`403 public_agents_disabled` when off) |
 | `GET /api/v1/public/openapi.json` | Filtered OpenAPI 3.1 schema containing only public GET routes, with security schemes and requirements stripped (`403` when off) |

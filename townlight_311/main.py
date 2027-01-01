@@ -223,7 +223,8 @@ def open311_export(request: Open311ExportRequest) -> dict[str, object]:
 
 
 def _request_database_url() -> str | None:
-    return os.environ.get("CIVIC311_REQUEST_DB_URL")
+    raw = os.environ.get("CIVIC311_REQUEST_DB_URL")
+    return raw.strip() or None if raw is not None else None
 
 
 def _require_persistence_staff_key(http_request: Request) -> None:
