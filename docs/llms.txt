@@ -23,7 +23,7 @@ Standard: ForkCommons Agent-Ready Standard v1.0
 
 ## Human-Only Gates
 - Policy changes and token administration require an authenticated human operator session and are blocked for agent Bearer tokens.
-- Service request intake, triage review persistence, and persisted request/triage retrieval routes (`POST /api/v1/townlight_311/intake`, `POST /api/v1/townlight_311/triage`, `GET /api/v1/townlight_311/intake/{request_id}`, `GET /api/v1/townlight_311/triage/{request_id}`) are blocked for agent Bearer tokens. When `CIVIC311_REQUEST_DB_URL` is configured, these four routes also require the operator staff key (`X-Townlight-311-Role: staff` plus `X-Townlight-311-Staff-Key`); without a database they are stateless helper routes.
+- Service request intake, triage review persistence, and persisted request/triage retrieval routes (`POST /api/v1/townlight_311/intake`, `POST /api/v1/townlight_311/triage`, `GET /api/v1/townlight_311/intake/{request_id}`, `GET /api/v1/townlight_311/triage/{request_id}`) are blocked for agent Bearer tokens. When `CIVIC311_REQUEST_DB_URL` is configured, these four routes also require the operator staff key (`X-Townlight-311-Role: staff` plus `X-Townlight-311-Staff-Key`); without a database they are stateless helper routes (the two `GET` routes return `503` without persistence configured).
 - API docs (`/openapi.json`, `/docs`, `/redoc`) are blocked for agent Bearer tokens.
 
 ## Operator Control Surface Status

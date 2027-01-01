@@ -2,14 +2,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from threading import Lock
 
 import sqlalchemy as sa
 from sqlalchemy import Engine, create_engine
+from sqlalchemy.exc import IntegrityError
 
 from townlight_311.request_intake import ServiceRequestIntake, create_service_request_stub
 from townlight_311.triage import suggest_triage
 
 metadata = sa.MetaData()
+
+# Guards metadata.create_all against two threads building the schema on the same
+# SQLite file at once. Without it, a concurrent first request can raise
+# "table ... already exists" (a 500) instead of creating the table once.
+_SCHEMA_INIT_LOCK = Lock()
 
 service_request_records = sa.Table(
     "service_request_records",
@@ -71,7 +78,8 @@ class ServiceRequestRepository:
             self.engine = base_engine
             with self.engine.begin() as connection:
                 connection.execute(sa.text("CREATE SCHEMA IF NOT EXISTS townlight_311"))
-        metadata.create_all(self.engine)
+        with _SCHEMA_INIT_LOCK:
+            metadata.create_all(self.engine)
 
     def create_request(
         self, *, request_id: str, category: str, description: str, location: str
@@ -99,7 +107,18 @@ class ServiceRequestRepository:
                 "updated_at": now,
             }
             if exists is None:
-                connection.execute(service_request_records.insert().values(**values, created_at=now))
+                try:
+                    connection.execute(service_request_records.insert().values(**values, created_at=now))
+                except IntegrityError:
+                    # Another writer inserted this request_id between the check above
+                    # and this insert (a double-click, or two workers on one request).
+                    # Fall back to the update so the caller still gets a 200 instead of
+                    # a 500 from the raw database error.
+                    connection.execute(
+                        service_request_records.update()
+                        .where(service_request_records.c.request_id == intake.request_id)
+                        .values(**values)
+                    )
             else:
                 connection.execute(
                     service_request_records.update()
@@ -141,18 +160,25 @@ class ServiceRequestRepository:
             ).first()
             if exists is not None:
                 raise DuplicateTriageReviewError(stored.request_id)
-            connection.execute(
-                triage_review_records.insert().values(
-                    request_id=stored.request_id,
-                    category=stored.category,
-                    priority=stored.priority,
-                    suggested_department=stored.suggested_department,
-                    reasons=list(stored.reasons),
-                    staff_review_required=stored.staff_review_required,
-                    disclaimer=stored.disclaimer,
-                    created_at=stored.created_at,
+            try:
+                connection.execute(
+                    triage_review_records.insert().values(
+                        request_id=stored.request_id,
+                        category=stored.category,
+                        priority=stored.priority,
+                        suggested_department=stored.suggested_department,
+                        reasons=list(stored.reasons),
+                        staff_review_required=stored.staff_review_required,
+                        disclaimer=stored.disclaimer,
+                        created_at=stored.created_at,
+                    )
                 )
-            )
+            except IntegrityError:
+                # The pre-check above and this insert are not atomic. When a second
+                # writer wins the race the database raises the unique-constraint error
+                # instead; translate it to the same 409 the pre-check produces so a
+                # double-click can never surface a 500.
+                raise DuplicateTriageReviewError(stored.request_id) from None
         return stored
 
     def get_triage_review(self, request_id: str) -> StoredTriageReview | None:

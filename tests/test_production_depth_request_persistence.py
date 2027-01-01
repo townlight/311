@@ -217,3 +217,126 @@ def test_duplicate_triage_review_returns_409(monkeypatch, tmp_path: Path) -> Non
     finally:
         _dispose_request_repository()
         monkeypatch.delenv("CIVIC311_REQUEST_DB_URL", raising=False)
+
+
+def test_concurrent_triage_saves_never_return_500(monkeypatch, tmp_path: Path) -> None:
+    """Two writers racing on the same request_id must yield 200 + 409, never a 500.
+
+    The check-then-insert in ServiceRequestRepository.create_triage_review is not
+    atomic, so a concurrent writer can win the race between the pre-check SELECT
+    and the INSERT. The IntegrityError handler in persistence.py translates that
+    into the same DuplicateTriageReviewError the pre-check raises, so the route
+    returns 409 instead of letting the raw database error surface as a 500.
+    """
+    import threading
+
+    db_path = tmp_path / "townlight_311-concurrent.db"
+    db_url = f"sqlite+pysqlite:///{db_path.as_posix()}"
+    monkeypatch.setenv("CIVIC311_REQUEST_DB_URL", db_url)
+    _dispose_request_repository()
+    try:
+        payload = {
+            "request_id": "sr-concurrent",
+            "category": "street",
+            "description": "blocked road hazard",
+            "location": "5th Ave",
+        }
+        results: list[int] = []
+        barrier = threading.Barrier(2)
+
+        def save() -> None:
+            barrier.wait()
+            response = client.post(
+                "/api/v1/townlight_311/triage", headers=STAFF_HEADERS, json=payload
+            )
+            results.append(response.status_code)
+
+        threads = [threading.Thread(target=save) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+
+        assert sorted(results) == [200, 409], f"Expected 200+409, got {sorted(results)}"
+    finally:
+        _dispose_request_repository()
+        monkeypatch.delenv("CIVIC311_REQUEST_DB_URL", raising=False)
+
+
+def test_concurrent_intake_saves_never_return_500(monkeypatch, tmp_path: Path) -> None:
+    """Two writers racing on the same request_id for intake must not 500.
+
+    The IntegrityError handler in persistence.py falls back to an UPDATE so the
+    caller still gets a 200 instead of a 500 from the raw database error.
+    """
+    import threading
+
+    db_path = tmp_path / "townlight_311-concurrent-intake.db"
+    db_url = f"sqlite+pysqlite:///{db_path.as_posix()}"
+    monkeypatch.setenv("CIVIC311_REQUEST_DB_URL", db_url)
+    _dispose_request_repository()
+    try:
+        payload = {
+            "request_id": "sr-concurrent-intake",
+            "category": "street",
+            "description": "blocked road hazard",
+            "location": "5th Ave",
+        }
+        results: list[int] = []
+        barrier = threading.Barrier(2)
+
+        def save() -> None:
+            barrier.wait()
+            response = client.post(
+                "/api/v1/townlight_311/intake", headers=STAFF_HEADERS, json=payload
+            )
+            results.append(response.status_code)
+
+        threads = [threading.Thread(target=save) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+
+        assert all(code == 200 for code in results), f"Expected all 200, got {results}"
+    finally:
+        _dispose_request_repository()
+        monkeypatch.delenv("CIVIC311_REQUEST_DB_URL", raising=False)
+
+
+def test_persistence_routes_return_503_when_staff_key_not_configured(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """With a DB URL set but no TOWNLIGHT_311_STAFF_API_KEY, routes return 503.
+
+    The staff_key_gate in townlight_core.auth raises 503 ("Staff API key auth is
+    not configured.") when the env var is missing, before checking the role or key
+    headers. This is safe (no data leaks) but breaks an old keyless deployment
+    silently, so the docs and a test cover it.
+    """
+    db_path = tmp_path / "townlight_311-nokey.db"
+    db_url = f"sqlite+pysqlite:///{db_path.as_posix()}"
+    monkeypatch.setenv("CIVIC311_REQUEST_DB_URL", db_url)
+    monkeypatch.delenv("TOWNLIGHT_311_STAFF_API_KEY", raising=False)
+    _dispose_request_repository()
+    try:
+        payload = {
+            "request_id": "sr-nokey",
+            "category": "street",
+            "description": "blocked road hazard",
+            "location": "5th Ave",
+        }
+        for method, path, body in (
+            ("POST", "/api/v1/townlight_311/intake", payload),
+            ("POST", "/api/v1/townlight_311/triage", payload),
+            ("GET", "/api/v1/townlight_311/intake/sr-nokey", None),
+            ("GET", "/api/v1/townlight_311/triage/sr-nokey", None),
+        ):
+            response = client.request(method, path, headers=STAFF_HEADERS, json=body)
+            assert response.status_code == 503, (method, path, response.text)
+            detail = response.json()["detail"]
+            assert detail["message"] == "Staff API key auth is not configured."
+            assert "TOWNLIGHT_311_STAFF_API_KEY" in detail["fix"]
+    finally:
+        _dispose_request_repository()
+        monkeypatch.delenv("CIVIC311_REQUEST_DB_URL", raising=False)

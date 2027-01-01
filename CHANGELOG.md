@@ -27,6 +27,8 @@ License note: versions already released keep the license they shipped with (AGPL
 - Root metadata of the developer-only prototype helper API now points to the implemented Windows routes `/desktop/v1/service-requests`, with Open311 at `/desktop/v1/service-requests/open311/...`, and stale post-v0.2.0 roadmap and CivicAccess/CivicCode branding references were removed. Helper route request and response formats are unchanged; the new Agent-Ready access rules now apply.
 - Updated pinned Townlight Core to `1.3.0.dev6` and CI workflows to the matching Core commit; updated README, user manual, landing page, and documentation gates for Agent-Ready parity.
 - Closed pre-existing repo debt: the four persistence routes now require the operator staff key when `CIVIC311_REQUEST_DB_URL` is configured, duplicate triage reviews return `409` instead of `500`, and older CI action references are pinned to full commit SHAs.
+- Hardened persistence against concurrent writers: a race between the duplicate check and the insert now returns the same `409` (triage) or falls back to an update (intake) instead of a `500`, and schema creation is guarded by a lock so two first requests on one database file can no longer raise "table already exists".
+- Documented that when a database is configured but `TOWNLIGHT_311_STAFF_API_KEY` is not set, the persistence routes return `503` ("Staff API key auth is not configured.") rather than `403`.
 
 ### Notes
 
