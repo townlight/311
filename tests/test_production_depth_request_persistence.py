@@ -626,6 +626,75 @@ class _AbortingEngine:
         self._inner.dispose()
 
 
+class _OnceFailingEngine:
+    """An engine whose first statement fails with the create-race error.
+
+    `pre_statement` runs on a non-SQLite dialect only, and CI runs on SQLite, so no
+    other test ever reaches that line. This wrapper makes the first statement raise
+    the error a losing process gets when two processes race to create the schema,
+    then lets every later statement through.
+    """
+
+    def __init__(self, inner) -> None:
+        self._inner = inner
+        self.runs = {"count": 0}
+
+    @contextmanager
+    def begin(self):
+        with self._inner.begin() as connection:
+            yield _OnceFailingConnection(connection, self.runs)
+
+    def dispose(self) -> None:
+        self._inner.dispose()
+
+
+class _OnceFailingConnection:
+    def __init__(self, inner, runs) -> None:
+        self._inner = inner
+        self._runs = runs
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def execute(self, statement, *args, **kwargs):
+        self._runs["count"] += 1
+        if self._runs["count"] == 1:
+            raise _AlreadyExistsError(
+                'psycopg2.errors.DuplicateSchemaError: schema "townlight_311" already exists'
+            )
+        return self._inner.execute(statement, *args, **kwargs)
+
+
+def test_schema_pre_statement_runs_inside_the_retry(tmp_path: Path, monkeypatch) -> None:
+    """The PostgreSQL CREATE SCHEMA must sit inside the retried try, not beside it.
+
+    CREATE SCHEMA IF NOT EXISTS is itself a check-then-create, so two processes can
+    both decide to create the schema and one still gets a duplicate-schema error. The
+    round 3 audit measured 4 of 40 three-process rounds failing on an empty PostgreSQL
+    database while that statement sat inside the in-process lock but outside this
+    retry; inside the retry, 0 of 40 failed.
+
+    SQLite never runs the statement, so moving it back out of the retry would leave
+    every other test passing. This test moves the statement through the retry directly
+    and requires it to run twice: once to lose the race, once to succeed.
+    """
+    db_path = tmp_path / "townlight_311-prestatement.db"
+    inner = sa.create_engine(f"sqlite+pysqlite:///{db_path.as_posix()}", future=True)
+    engine = _OnceFailingEngine(inner)
+    # Isolate the statement under test: only the pre_statement retry is in scope.
+    monkeypatch.setattr(persistence.metadata, "create_all", lambda eng, *a, **k: None)
+    try:
+        persistence._create_schema_with_retry(
+            engine, pre_statement="SELECT 1"
+        )
+        assert engine.runs["count"] == 2, (
+            f"Expected the schema statement to run twice, got {engine.runs['count']}"
+        )
+    finally:
+        engine.dispose()
+        db_path.unlink(missing_ok=True)
+
+
 def test_intake_fallback_survives_a_poisoned_transaction(tmp_path: Path) -> None:
     """The intake UPDATE fallback must run on a live transaction, not a dead one.
 
