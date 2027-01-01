@@ -17,7 +17,8 @@ metadata = sa.MetaData()
 # threads building the schema on the same database file at once. Without it, a
 # concurrent first request can raise "table ... already exists" (a 500) instead
 # of creating the table once. The lock is per-process only; _create_schema_with_retry
-# below covers the cross-process version of the same race.
+# below covers the cross-process version of the same race, for the schema and the
+# tables alike.
 _SCHEMA_INIT_LOCK = Lock()
 
 service_request_records = sa.Table(
@@ -69,17 +70,27 @@ class DuplicateTriageReviewError(ValueError):
         self.request_id = request_id
 
 
-def _create_schema_with_retry(engine: Engine) -> None:
-    """Create the tables, retrying when another process wins the same race.
+def _create_schema_with_retry(engine: Engine, *, pre_statement: str | None = None) -> None:
+    """Create the schema and tables, retrying when another process wins the race.
 
     _SCHEMA_INIT_LOCK only serialises threads inside one process. When several
-    processes open the same database at once, two of them can both see a table
-    as missing and race to create it; the loser gets "table ... already exists".
-    Retrying re-runs metadata.create_all, whose check-first pass now finds the
-    table the winning process created, so the first open succeeds either way.
+    processes open the same database at once, two of them can both see the schema
+    or a table as missing and race to create it; the loser gets "already exists".
+    Retrying re-runs the statements, whose check-first pass now finds what the
+    winning process created, so the first open succeeds either way.
+
+    `pre_statement` runs inside the same retried try as metadata.create_all on
+    purpose. CREATE SCHEMA IF NOT EXISTS is itself a check-then-create, so two
+    concurrent transactions can both decide to create it and one still gets a
+    duplicate-schema error: the round 3 audit measured 4 of 40 three-process
+    rounds failing on an empty PostgreSQL database while the statement sat inside
+    the lock but outside this retry. Inside the retry, 0 of 40 failed.
     """
     for attempt in range(3):
         try:
+            if pre_statement is not None:
+                with engine.begin() as connection:
+                    connection.execute(sa.text(pre_statement))
             metadata.create_all(engine)
             return
         except sa.exc.DatabaseError as exc:
@@ -97,14 +108,15 @@ class ServiceRequestRepository:
         else:
             self.engine = base_engine
         with _SCHEMA_INIT_LOCK:
+            # CREATE SCHEMA belongs in the retry, not just the lock: the round 2
+            # audit measured 10 of 60 concurrent first opens failing on Postgres
+            # while it sat outside the lock, and round 3 measured 4 of 40
+            # three-process rounds still failing while it sat inside the lock but
+            # outside the retry.
+            pre_statement = None
             if base_engine.dialect.name != "sqlite":
-                # CREATE SCHEMA must stay inside the lock too: the R2 audit
-                # measured 10 of 60 concurrent first opens failing on Postgres
-                # while it sat outside the lock; moving it inside removed the
-                # thread-race errors.
-                with self.engine.begin() as connection:
-                    connection.execute(sa.text("CREATE SCHEMA IF NOT EXISTS townlight_311"))
-            _create_schema_with_retry(self.engine)
+                pre_statement = "CREATE SCHEMA IF NOT EXISTS townlight_311"
+            _create_schema_with_retry(self.engine, pre_statement=pre_statement)
 
     def create_request(
         self, *, request_id: str, category: str, description: str, location: str

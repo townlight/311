@@ -505,3 +505,172 @@ def test_persistence_routes_return_503_when_staff_key_not_configured(
     finally:
         _dispose_request_repository()
         monkeypatch.delenv("CIVIC311_REQUEST_DB_URL", raising=False)
+
+
+class _AlreadyExistsError(sa.exc.DatabaseError):
+    """Stand-in for the driver error a losing process gets on a create race.
+
+    The retry in persistence.py keys on the words "already exists" in the error
+    text, so the test has to produce an error whose text carries them. Building a
+    real driver error needs a live PostgreSQL server, which CI does not run, so
+    the message is supplied directly.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, {}, None)
+        # DBAPIError rewrites args, so keep the text we asked for.
+        self._message = message
+
+    def __str__(self) -> str:
+        return self._message
+
+
+def test_schema_creation_retries_when_another_process_wins(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A first open that loses the create race must retry instead of failing.
+
+    Several processes opening the same database can both see the schema as
+    missing and race to create it; the loser gets "already exists". The retry in
+    _create_schema_with_retry is the only thing between that loser and a 500 on
+    the first request. CI runs on SQLite only, so nothing else exercises the
+    retry: this test makes metadata.create_all fail once with the race error and
+    requires the repository to come up anyway. Remove the retry and this test
+    fails on the first call.
+    """
+    db_path = tmp_path / "townlight_311-schema-race.db"
+    db_url = f"sqlite+pysqlite:///{db_path.as_posix()}"
+    real_create_all = persistence.metadata.create_all
+    calls = {"count": 0}
+
+    def flaky_create_all(engine, *args, **kwargs):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise _AlreadyExistsError(
+                'psycopg2.errors.DuplicateTableError: relation "service_request_records" '
+                "already exists"
+            )
+        return real_create_all(engine, *args, **kwargs)
+
+    monkeypatch.setattr(persistence.metadata, "create_all", flaky_create_all)
+    repository = ServiceRequestRepository(db_url=db_url)
+    try:
+        assert calls["count"] == 2, f"Expected one retry, got {calls['count']} call(s)"
+        repository.create_request(
+            request_id="sr-schema-race",
+            category="street",
+            description="blocked road hazard",
+            location="5th Ave",
+        )
+        stored = repository.get_request("sr-schema-race")
+        assert stored is not None
+        assert stored.location == "5th Ave"
+    finally:
+        repository.engine.dispose()
+        db_path.unlink(missing_ok=True)
+
+
+class _AbortingConnection:
+    """A connection that enforces PostgreSQL's abort-the-transaction rule.
+
+    SQLite keeps accepting statements after one fails. PostgreSQL aborts the whole
+    transaction and refuses everything until a ROLLBACK or a released SAVEPOINT.
+    That difference is exactly what begin_nested() buys in create_request, and a
+    SQLite-only test cannot see it. This wrapper reproduces the rule: after a
+    failed statement every later statement is refused until a savepoint is
+    released.
+    """
+
+    def __init__(self, inner) -> None:
+        self._inner = inner
+        self._aborted = False
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    @contextmanager
+    def begin_nested(self):
+        try:
+            with self._inner.begin_nested() as nested:
+                yield nested
+        finally:
+            # Both outcomes clear PostgreSQL's aborted-transaction state: a
+            # released savepoint commits the work done inside it, and a rollback
+            # to the savepoint undoes it. Either way the outer transaction is
+            # usable again, which is what begin_nested() buys in create_request.
+            self._aborted = False
+
+    def execute(self, statement, *args, **kwargs):
+        if self._aborted:
+            raise _AlreadyExistsError(
+                "current transaction is aborted, commands ignored until end of "
+                "transaction block"
+            )
+        try:
+            return self._inner.execute(statement, *args, **kwargs)
+        except sa.exc.IntegrityError:
+            self._aborted = True
+            raise
+
+
+class _AbortingEngine:
+    def __init__(self, inner) -> None:
+        self._inner = inner
+
+    @contextmanager
+    def begin(self):
+        with self._inner.begin() as connection:
+            yield _AbortingConnection(connection)
+
+    def dispose(self) -> None:
+        self._inner.dispose()
+
+
+def test_intake_fallback_survives_a_poisoned_transaction(tmp_path: Path) -> None:
+    """The intake UPDATE fallback must run on a live transaction, not a dead one.
+
+    On PostgreSQL the losing INSERT aborts the whole transaction, so an UPDATE run
+    straight after it would itself be refused and the caller would still get a 500.
+    begin_nested() runs the INSERT inside a SAVEPOINT, so rolling back to the
+    savepoint leaves the outer transaction usable for the fallback UPDATE.
+
+    This test layers PostgreSQL's abort rule on top of the deterministic
+    mid-race injector: the row always appears between the pre-check SELECT and the
+    INSERT, and the connection then refuses every statement until a savepoint is
+    released. Remove begin_nested() from persistence.py and the fallback UPDATE is
+    refused, so this test fails.
+    """
+    db_path = tmp_path / "townlight_311-poisoned.db"
+    db_url = f"sqlite+pysqlite:///{db_path.as_posix()}"
+    repository = ServiceRequestRepository(db_url=db_url)
+    injector_engine = _wrap_engine_to_inject_after_precheck(
+        repository,
+        db_url,
+        persistence.service_request_records,
+        {
+            "request_id": "sr-poisoned",
+            "category": "stale",
+            "description": "stale row written by the racing writer",
+            "location": "Elsewhere",
+            "intake_notes": ["stale"],
+            "disclaimer": "stale disclaimer",
+            "created_at": datetime.now(UTC),
+            "updated_at": datetime.now(UTC),
+        },
+    )
+    repository.engine = _AbortingEngine(repository.engine)
+    try:
+        repository.create_request(
+            request_id="sr-poisoned",
+            category="street",
+            description="blocked road hazard",
+            location="5th Ave",
+        )
+        stored = repository.get_request("sr-poisoned")
+        assert stored is not None
+        assert stored.description == "blocked road hazard"
+        assert stored.location == "5th Ave"
+    finally:
+        repository.engine.dispose()
+        injector_engine.dispose()
+        db_path.unlink(missing_ok=True)
