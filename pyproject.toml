@@ -8,12 +8,13 @@ version = "0.2.0"
 description = "Townlight 311 runtime foundation for resident service request intake, triage, deduplication, routing, and Open311-compatible export support."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE", "LICENSE-CODE", "LICENSE-DOCS"]
 authors = [
   { name = "Townlight contributors" }
 ]
 dependencies = [
-  "townlight-core==1.3.0.dev6",
+  "townlight-core==1.3.0.dev7",
   "fastapi>=0.115.0,<1.0.0",
   "sqlalchemy>=2.0.0,<3.0.0",
   "uvicorn[standard]>=0.30.0,<1.0.0",
@@ -43,6 +44,7 @@ include = [
   "README.md",
   "CHANGELOG.md",
   "USER-MANUAL.md",
+  "LICENSE",
   "LICENSE-CODE",
   "LICENSE-DOCS",
 ]
