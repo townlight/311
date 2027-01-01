@@ -713,6 +713,16 @@ class _RecordingConnection:
         sql = str(statement)
         self._engine.statements.append(sql)
         self._engine.order.append("pre_statement")
+        self._engine.runs["count"] += 1
+        if self._engine.runs["count"] == 1:
+            # Lose the create race once. CREATE SCHEMA IF NOT EXISTS is itself a
+            # check-then-create, so a constructor that sends the statement beside
+            # the retry helper instead of inside it gets no second chance here and
+            # records the statement once; the correct code records it twice.
+            raise _AlreadyExistsError(
+                'psycopg2.errors.DuplicateSchemaError: '
+                'schema "townlight_311" already exists'
+            )
         if "SCHEMA" in sql.upper():
             # SQLite cannot create a schema, so the statement is recorded, not run.
             # What is under test is that the constructor sends it at all.
@@ -728,6 +738,10 @@ class _RecordingNonSqliteEngine:
     line never runs. This wrapper keeps a real engine underneath, so any statement
     SQLite can run really runs, while reporting the dialect a PostgreSQL deployment
     reports and recording every statement and ordering the constructor produces.
+
+    It also fails the first statement with the duplicate-schema error a losing
+    process gets on a create race, so the constructor has to send CREATE SCHEMA
+    through the retry helper rather than once beside it.
     """
 
     def __init__(self, inner) -> None:
@@ -735,6 +749,9 @@ class _RecordingNonSqliteEngine:
         self.dialect = _NonSqliteDialect()
         self.statements: list[str] = []
         self.order: list[str] = []
+        # Shared with every connection this engine hands out, so the count survives
+        # the rollback that the lost race causes.
+        self.runs = {"count": 0}
 
     @contextmanager
     def begin(self):
@@ -759,6 +776,11 @@ def test_repository_sends_create_schema_on_a_non_sqlite_dialect(
     open then failed with `schema "townlight_311" does not exist`. The earlier test
     in this file proves the statement survives the retry; this one proves the
     constructor actually sends it, which is the line that was untested.
+
+    The engine loses the create race once, so the statement is expected twice: once
+    to lose, once to succeed. The round 6 audit moved the statement out of the retry
+    and found every persistence test still passing, because a single send satisfies
+    a single-send assertion. Two sends is what only the retried code produces.
     """
     db_path = tmp_path / "townlight_311-schema-prestatement.db"
     inner = sa.create_engine(f"sqlite+pysqlite:///{db_path.as_posix()}", future=True)
@@ -776,8 +798,9 @@ def test_repository_sends_create_schema_on_a_non_sqlite_dialect(
         engine.dispose()
         db_path.unlink(missing_ok=True)
 
-    assert engine.statements == ["CREATE SCHEMA IF NOT EXISTS townlight_311"], engine.statements
-    assert engine.order == ["pre_statement", "create_all"], engine.order
+    _schema = "CREATE SCHEMA IF NOT EXISTS townlight_311"
+    assert engine.statements == [_schema, _schema], engine.statements
+    assert engine.order == ["pre_statement", "pre_statement", "create_all"], engine.order
 
 
 def test_intake_fallback_survives_a_poisoned_transaction(tmp_path: Path) -> None:
