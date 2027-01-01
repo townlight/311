@@ -13,9 +13,11 @@ from townlight_311.triage import suggest_triage
 
 metadata = sa.MetaData()
 
-# Guards metadata.create_all against two threads building the schema on the same
-# SQLite file at once. Without it, a concurrent first request can raise
-# "table ... already exists" (a 500) instead of creating the table once.
+# Guards metadata.create_all (and the PostgreSQL CREATE SCHEMA) against two
+# threads building the schema on the same database file at once. Without it, a
+# concurrent first request can raise "table ... already exists" (a 500) instead
+# of creating the table once. The lock is per-process only; _create_schema_with_retry
+# below covers the cross-process version of the same race.
 _SCHEMA_INIT_LOCK = Lock()
 
 service_request_records = sa.Table(
@@ -67,6 +69,24 @@ class DuplicateTriageReviewError(ValueError):
         self.request_id = request_id
 
 
+def _create_schema_with_retry(engine: Engine) -> None:
+    """Create the tables, retrying when another process wins the same race.
+
+    _SCHEMA_INIT_LOCK only serialises threads inside one process. When several
+    processes open the same database at once, two of them can both see a table
+    as missing and race to create it; the loser gets "table ... already exists".
+    Retrying re-runs metadata.create_all, whose check-first pass now finds the
+    table the winning process created, so the first open succeeds either way.
+    """
+    for attempt in range(3):
+        try:
+            metadata.create_all(engine)
+            return
+        except sa.exc.DatabaseError as exc:
+            if "already exists" not in str(exc).lower() or attempt == 2:
+                raise
+
+
 class ServiceRequestRepository:
     """SQLAlchemy-backed resident service request and triage-review records."""
 
@@ -76,10 +96,15 @@ class ServiceRequestRepository:
             self.engine = base_engine.execution_options(schema_translate_map={"townlight_311": None})
         else:
             self.engine = base_engine
-            with self.engine.begin() as connection:
-                connection.execute(sa.text("CREATE SCHEMA IF NOT EXISTS townlight_311"))
         with _SCHEMA_INIT_LOCK:
-            metadata.create_all(self.engine)
+            if base_engine.dialect.name != "sqlite":
+                # CREATE SCHEMA must stay inside the lock too: the R2 audit
+                # measured 10 of 60 concurrent first opens failing on Postgres
+                # while it sat outside the lock; moving it inside removed the
+                # thread-race errors.
+                with self.engine.begin() as connection:
+                    connection.execute(sa.text("CREATE SCHEMA IF NOT EXISTS townlight_311"))
+            _create_schema_with_retry(self.engine)
 
     def create_request(
         self, *, request_id: str, category: str, description: str, location: str
@@ -108,7 +133,8 @@ class ServiceRequestRepository:
             }
             if exists is None:
                 try:
-                    connection.execute(service_request_records.insert().values(**values, created_at=now))
+                    with connection.begin_nested():
+                        connection.execute(service_request_records.insert().values(**values, created_at=now))
                 except IntegrityError:
                     # Another writer inserted this request_id between the check above
                     # and this insert (a double-click, or two workers on one request).
