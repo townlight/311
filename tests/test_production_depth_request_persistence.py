@@ -695,6 +695,91 @@ def test_schema_pre_statement_runs_inside_the_retry(tmp_path: Path, monkeypatch)
         db_path.unlink(missing_ok=True)
 
 
+class _NonSqliteDialect:
+    """The dialect name a PostgreSQL deployment reports."""
+
+    name = "postgresql"
+
+
+class _RecordingConnection:
+    def __init__(self, inner, engine) -> None:
+        self._inner = inner
+        self._engine = engine
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def execute(self, statement, *args, **kwargs):
+        sql = str(statement)
+        self._engine.statements.append(sql)
+        self._engine.order.append("pre_statement")
+        if "SCHEMA" in sql.upper():
+            # SQLite cannot create a schema, so the statement is recorded, not run.
+            # What is under test is that the constructor sends it at all.
+            return None
+        return self._inner.execute(statement, *args, **kwargs)
+
+
+class _RecordingNonSqliteEngine:
+    """A real SQLite engine that reports a non-SQLite dialect and records what it sends.
+
+    ServiceRequestRepository only builds the CREATE SCHEMA pre-statement when the
+    dialect is not SQLite, so on the SQLite database every other test uses that
+    line never runs. This wrapper keeps a real engine underneath, so any statement
+    SQLite can run really runs, while reporting the dialect a PostgreSQL deployment
+    reports and recording every statement and ordering the constructor produces.
+    """
+
+    def __init__(self, inner) -> None:
+        self._inner = inner
+        self.dialect = _NonSqliteDialect()
+        self.statements: list[str] = []
+        self.order: list[str] = []
+
+    @contextmanager
+    def begin(self):
+        with self._inner.begin() as connection:
+            yield _RecordingConnection(connection, self)
+
+    def execution_options(self, **kwargs):
+        return self
+
+    def dispose(self) -> None:
+        self._inner.dispose()
+
+
+def test_repository_sends_create_schema_on_a_non_sqlite_dialect(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A PostgreSQL deployment must be sent CREATE SCHEMA before its tables.
+
+    The round 5 audit deleted the pre-statement assignment from the repository
+    constructor and all 14 persistence tests still passed, because the dialect gate
+    keeps that line out of reach on SQLite. On a fresh PostgreSQL database every
+    open then failed with `schema "townlight_311" does not exist`. The earlier test
+    in this file proves the statement survives the retry; this one proves the
+    constructor actually sends it, which is the line that was untested.
+    """
+    db_path = tmp_path / "townlight_311-schema-prestatement.db"
+    inner = sa.create_engine(f"sqlite+pysqlite:///{db_path.as_posix()}", future=True)
+    engine = _RecordingNonSqliteEngine(inner)
+
+    def record_create_all(target_engine, *args, **kwargs) -> None:
+        engine.order.append("create_all")
+
+    # The tables belong to the translated schema, so create_all is out of scope here;
+    # only the pre-statement and its position relative to create_all are under test.
+    monkeypatch.setattr(persistence.metadata, "create_all", record_create_all)
+    try:
+        ServiceRequestRepository(engine=engine)
+    finally:
+        engine.dispose()
+        db_path.unlink(missing_ok=True)
+
+    assert engine.statements == ["CREATE SCHEMA IF NOT EXISTS townlight_311"], engine.statements
+    assert engine.order == ["pre_statement", "create_all"], engine.order
+
+
 def test_intake_fallback_survives_a_poisoned_transaction(tmp_path: Path) -> None:
     """The intake UPDATE fallback must run on a live transaction, not a dead one.
 
